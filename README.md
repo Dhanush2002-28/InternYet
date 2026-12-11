@@ -111,12 +111,11 @@ course fee and signatory. These values appear in the UI and course certificates.
 
 ## Permanent learner deletion
 
-Admins can permanently delete a learner's Firebase Auth account and active profile from
-**Admin → Learners**. Before deletion, the server copies the profile and related payment,
-assignment/project submission, certificate, notification, conversation/message, and post/reply
-records into the admin-only `archived_students` collection. The learner may create a new account
-with the same verified Google email after deletion. This creates a fresh profile; archived records
-remain available to admins and are not restored or linked to the new account.
+Admins can permanently erase a learner's Firebase Auth account and associated Firestore records
+from **Admin → Learners**. The deletion removes the learner's profile, submissions, payments,
+certificates, notifications, conversations/messages, posts/replies, phone claims, and matching
+legacy archives and email tombstones; no new archive is created. The learner may later create a
+fresh account with the same verified Google email, but no deleted data is restored.
 
 The mobile-number availability check and reservation also use a server-side endpoint with the
 Firebase Admin SDK, so the same credentials are required for phone uniqueness checks. To enable
@@ -229,7 +228,7 @@ src/
   utils/pdf/               # certificate.js (jsPDF generator)
                            # jspdf-fallback.js (offline PDF preview, auto-activated)
 api/send-email.js            # server-side EmailJS endpoint
-api/admin/delete-student.js  # secure permanent learner deletion and archive endpoint
+api/admin/delete-student.js  # secure permanent learner data purge endpoint
 ```
 
 ## Troubleshooting

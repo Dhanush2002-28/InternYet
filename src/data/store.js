@@ -406,7 +406,7 @@ export async function getArchivedStudentDetails(uid) {
 }
 
 export async function permanentlyDeleteStudent(uid) {
-  if (!isFirebaseConfigured) return demo.demoArchiveStudent(uid);
+  if (!isFirebaseConfigured) return demo.demoDeleteStudent(uid);
   if (!auth?.currentUser) throw new Error("An administrator must be signed in.");
 
   const idToken = await auth.currentUser.getIdToken();

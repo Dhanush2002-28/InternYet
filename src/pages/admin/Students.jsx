@@ -223,14 +223,14 @@ export default function AdminStudents() {
   async function handlePermanentDelete(student) {
     const expectedEmail = String(student.email || "").trim().toLowerCase();
     const confirmation = window.prompt(
-      `This permanently deletes ${student.name || student.email}'s sign-in and removes their active profile. All related records will be retained in the admin archive.\n\nType ${expectedEmail} to continue.`
+      `This permanently deletes ${student.name || student.email}'s sign-in and erases their related Firestore records. Nothing will be archived and this cannot be undone.\n\nType ${expectedEmail} to continue.`
     );
     if (confirmation === null) return;
     if (confirmation.trim().toLowerCase() !== expectedEmail) {
       setError("The email did not match. Nothing was deleted.");
       return;
     }
-    if (!window.confirm("This action cannot be undone. Permanently delete this learner account?")) return;
+    if (!window.confirm("Permanently erase this learner account and all associated data?")) return;
 
     setError("");
     setNotice("");
@@ -238,7 +238,7 @@ export default function AdminStudents() {
     try {
       await permanentlyDeleteStudent(student.uid);
       setStudents((current) => current.filter((item) => item.uid !== student.uid));
-      setNotice("Learner account deleted. Their profile and related records are retained in the archive.");
+      setNotice("Learner account and associated records were permanently deleted.");
       try {
         setArchivedStudents(await getArchivedStudents());
       } catch (archiveLoadError) {
@@ -294,8 +294,8 @@ export default function AdminStudents() {
           <h1 className="page-title">{view === "archive" ? "Deleted learner archive" : "Learners"}</h1>
           <p className="page-sub">
             {view === "archive"
-              ? "Archived profiles and related records are visible to admins only."
-              : "Edit learner details, deactivate access, or permanently delete an account while retaining its records."}
+              ? "Legacy archives from earlier deletion runs are visible to admins only."
+              : "Edit learner details, deactivate access, or permanently erase an account and its associated records."}
           </p>
         </div>
         {view === "active" && (

@@ -640,79 +640,79 @@ export function demoGetArchivedStudents() {
     .sort((a, b) => String(b.archivedAt || "").localeCompare(String(a.archivedAt || "")));
 }
 
-export function demoArchiveStudent(uid) {
+export function demoDeleteStudent(uid) {
   const users = read(KEYS.users, []);
   const student = users.find((user) => user.uid === uid);
   if (!student || student.role !== "student") throw new Error("Learner account not found.");
 
-  const assignmentSubmissions = read(KEYS.assignmentSubmissions, [])
-    .filter((record) => record.uid === uid);
-  const projectSubmissions = read(KEYS.projectSubmissions, [])
-    .filter((record) => record.uid === uid);
-  const paymentSubmissions = read(KEYS.paymentSubmissions, {});
-  const paymentVerifications = read(KEYS.paymentVerifications, {});
-  const certificateNumber = student.internship?.certificate?.number;
-  const certificates = read(KEYS.certificates, []).filter((record) =>
-    record.studentUid === uid || (certificateNumber && record.number === certificateNumber)
-  );
-  const notifications = read(KEYS.notifications, {})[uid] || [];
-  const conversations = read(KEYS.conversations, [])
-    .filter((conversation) => (conversation.participants || []).includes(uid));
-  const allMessages = read(KEYS.messages, {});
-  const messages = Object.fromEntries(conversations
-    .filter((conversation) => allMessages[conversation.id])
-    .map((conversation) => [conversation.id, allMessages[conversation.id]]));
-  const posts = read(KEYS.posts, []).filter((post) => post.authorUid === uid);
-  const allReplies = read(KEYS.replies, {});
-  const replies = Object.fromEntries(Object.entries(allReplies)
-    .map(([postId, records]) => [
-      postId,
-      records.filter((reply) => reply.authorUid === uid || posts.some((post) => post.id === postId))
-    ])
-    .filter(([, records]) => records.length));
-  const profile = { ...student };
-  delete profile.passwordHash;
-  const archivedAt = new Date().toISOString();
-  const archive = {
-    ...profile,
-    uid,
-    originalUid: uid,
-    archivedAt,
-    archivedBy: "Demo Admin",
-    archiveStatus: "complete",
-    recordCounts: {
-      assignmentSubmissions: assignmentSubmissions.length,
-      projectSubmissions: projectSubmissions.length,
-      paymentSubmissions: paymentSubmissions[uid] ? 1 : 0,
-      paymentVerifications: paymentVerifications[uid] ? 1 : 0,
-      certificates: certificates.length,
-      notifications: notifications.length,
-      conversations: conversations.length,
-      messages: Object.values(messages).reduce((total, records) => total + records.length, 0),
-      posts: posts.length,
-      replies: Object.values(replies).reduce((total, records) => total + records.length, 0)
-    },
-    records: {
-      assignmentSubmissions,
-      projectSubmissions,
-      paymentSubmissions: paymentSubmissions[uid] ? [paymentSubmissions[uid]] : [],
-      paymentVerifications: paymentVerifications[uid] ? [paymentVerifications[uid]] : [],
-      certificates,
-      notifications,
-      conversations,
-      messages,
-      posts,
-      replies
+  const email = String(student.email || "").trim().toLowerCase();
+  const relatedUids = new Set([uid]);
+  const archivedStudents = read(KEYS.archivedStudents, []);
+  for (const archived of archivedStudents) {
+    if (
+      String(archived.email || "").trim().toLowerCase() === email
+      || archived.originalUid === uid
+    ) {
+      relatedUids.add(archived.originalUid || archived.uid);
     }
-  };
+  }
+  for (const user of users) {
+    if (String(user.email || "").trim().toLowerCase() === email) relatedUids.add(user.uid);
+  }
 
-  write(KEYS.archivedStudents, [
-    archive,
-    ...read(KEYS.archivedStudents, []).filter((record) => record.originalUid !== uid)
-  ]);
-  write(KEYS.users, users.filter((user) => user.uid !== uid));
-  if (read(KEYS.session)?.uid === uid) localStorage.removeItem(KEYS.session);
-  return { deleted: true, recordCounts: archive.recordCounts };
+  const profiles = users.filter((user) => relatedUids.has(user.uid));
+  const certificateNumbers = new Set(
+    profiles.map((user) => user.internship?.certificate?.number).filter(Boolean)
+  );
+  const removedPostIds = new Set(
+    read(KEYS.posts, [])
+      .filter((post) => relatedUids.has(post.authorUid))
+      .map((post) => post.id)
+  );
+  const removedConversationIds = new Set(
+    read(KEYS.conversations, [])
+      .filter((conversation) => (conversation.participants || []).some((participant) => relatedUids.has(participant)))
+      .map((conversation) => conversation.id)
+  );
+
+  write(KEYS.assignmentSubmissions, read(KEYS.assignmentSubmissions, [])
+    .filter((record) => !relatedUids.has(record.uid)));
+  write(KEYS.projectSubmissions, read(KEYS.projectSubmissions, [])
+    .filter((record) => !relatedUids.has(record.uid)));
+  write(KEYS.paymentSubmissions, Object.fromEntries(
+    Object.entries(read(KEYS.paymentSubmissions, {})).filter(([key]) => !relatedUids.has(key))
+  ));
+  write(KEYS.paymentVerifications, Object.fromEntries(
+    Object.entries(read(KEYS.paymentVerifications, {})).filter(([key]) => !relatedUids.has(key))
+  ));
+  write(KEYS.certificates, read(KEYS.certificates, []).filter((record) =>
+    !relatedUids.has(record.studentUid) && !certificateNumbers.has(record.number)
+  ));
+  write(KEYS.notifications, Object.fromEntries(
+    Object.entries(read(KEYS.notifications, {})).filter(([key]) => !relatedUids.has(key))
+  ));
+  write(KEYS.conversations, read(KEYS.conversations, []).filter((conversation) =>
+    !(conversation.participants || []).some((participant) => relatedUids.has(participant))
+  ));
+  write(KEYS.messages, Object.fromEntries(
+    Object.entries(read(KEYS.messages, {})).filter(([key]) => !removedConversationIds.has(key))
+  ));
+  write(KEYS.posts, read(KEYS.posts, []).filter((post) => !relatedUids.has(post.authorUid)));
+  write(KEYS.replies, Object.fromEntries(
+    Object.entries(read(KEYS.replies, {}))
+      .map(([postId, records]) => [
+        postId,
+        records.filter((reply) => !relatedUids.has(reply.authorUid) && !removedPostIds.has(postId))
+      ])
+      .filter(([, records]) => records.length)
+  ));
+  write(KEYS.archivedStudents, archivedStudents.filter((archived) =>
+    String(archived.email || "").trim().toLowerCase() !== email
+    && archived.originalUid !== uid
+  ));
+  write(KEYS.users, users.filter((user) => !relatedUids.has(user.uid)));
+  if (relatedUids.has(read(KEYS.session)?.uid)) localStorage.removeItem(KEYS.session);
+  return { deleted: true };
 }
 
 export function demoGetClasses() {

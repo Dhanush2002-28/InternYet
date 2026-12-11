@@ -39,110 +39,11 @@ function isAllowedOrigin(request) {
   }
 }
 
-async function copyDocument(sourceSnapshot, archiveCollection) {
-  if (!sourceSnapshot.exists) return false;
-  await archiveCollection.doc(sourceSnapshot.id).set(sourceSnapshot.data());
-  return true;
-}
-
-async function copyQueryResults(querySnapshot, archiveCollection) {
-  await Promise.all(querySnapshot.docs.map((snapshot) =>
-    archiveCollection.doc(snapshot.id).set(snapshot.data())
-  ));
-  return querySnapshot.size;
-}
-
-async function archiveStudentRecords(db, userRef, archiveRef, profile, uid) {
-  const counts = {
-    assignmentSubmissions: 0,
-    projectSubmissions: 0,
-    paymentSubmissions: 0,
-    paymentVerifications: 0,
-    certificates: 0,
-    notifications: 0,
-    conversations: 0,
-    messages: 0,
-    posts: 0,
-    replies: 0
-  };
-
-  for (const [collectionName, countKey] of [
-    ["assignment_submissions", "assignmentSubmissions"],
-    ["project_submissions", "projectSubmissions"]
-  ]) {
-    const snapshots = await db.collection(collectionName).where("uid", "==", uid).get();
-    counts[countKey] = await copyQueryResults(
-      snapshots,
-      archiveRef.collection(collectionName)
-    );
+async function recursivelyDeleteSnapshots(db, snapshots) {
+  const refs = [...new Map(snapshots.map((snapshot) => [snapshot.ref.path, snapshot.ref])).values()];
+  for (let offset = 0; offset < refs.length; offset += 20) {
+    await Promise.all(refs.slice(offset, offset + 20).map((ref) => db.recursiveDelete(ref)));
   }
-
-  for (const [collectionName, countKey] of [
-    ["payment_submissions", "paymentSubmissions"],
-    ["payment_verifications", "paymentVerifications"]
-  ]) {
-    const snapshot = await db.collection(collectionName).doc(uid).get();
-    if (await copyDocument(snapshot, archiveRef.collection(collectionName))) {
-      counts[countKey] = 1;
-    }
-  }
-
-  const notifications = await userRef.collection("notifications").get();
-  counts.notifications = await copyQueryResults(
-    notifications,
-    archiveRef.collection("notifications")
-  );
-
-  const certificateNumbers = new Set(
-    [profile.internship?.certificate?.number].filter(Boolean)
-  );
-  const linkedCertificates = await db
-    .collection("certificates")
-    .where("studentUid", "==", uid)
-    .get();
-  for (const snapshot of linkedCertificates.docs) certificateNumbers.add(snapshot.id);
-  for (const number of certificateNumbers) {
-    const snapshot = await db.collection("certificates").doc(number).get();
-    if (await copyDocument(snapshot, archiveRef.collection("certificates"))) {
-      counts.certificates += 1;
-    }
-  }
-
-  const conversations = await db.collection("conversations")
-    .where("participants", "array-contains", uid)
-    .get();
-  for (const conversation of conversations.docs) {
-    const archivedConversation = archiveRef.collection("conversations").doc(conversation.id);
-    await archivedConversation.set(conversation.data());
-    const messages = await conversation.ref.collection("messages").get();
-    counts.conversations += 1;
-    counts.messages += await copyQueryResults(messages, archivedConversation.collection("messages"));
-  }
-
-  const posts = await db.collection("posts").where("authorUid", "==", uid).get();
-  const authoredPostIds = new Set(posts.docs.map((post) => post.id));
-  for (const post of posts.docs) {
-    const archivedPost = archiveRef.collection("posts").doc(post.id);
-    await archivedPost.set(post.data());
-    const replies = await post.ref.collection("replies").get();
-    counts.replies += await copyQueryResults(replies, archivedPost.collection("replies"));
-    counts.posts += 1;
-  }
-
-  const authoredReplies = await db.collectionGroup("replies")
-    .where("authorUid", "==", uid)
-    .get();
-  for (const reply of authoredReplies.docs) {
-    const postId = reply.ref.parent.parent?.id;
-    if (postId && authoredPostIds.has(postId)) continue;
-    await archiveRef.collection("replies").doc(`${postId || "unknown"}_${reply.id}`).set({
-      ...reply.data(),
-      postId: postId || ""
-    });
-    counts.replies += 1;
-  }
-
-  return counts;
 }
 
 async function deleteAuthUser(auth, uid) {
@@ -173,7 +74,6 @@ async function verifyAdministrator(request, auth, db) {
   ) {
     throw httpError(403, "Only an active admin can delete learner accounts.");
   }
-  return { uid: decoded.uid, email: normalizeEmail(decoded.email) };
 }
 
 async function handleRequest(request, response) {
@@ -192,7 +92,7 @@ async function handleRequest(request, response) {
 
   try {
     const { auth, db } = getAdminServices();
-    const administrator = await verifyAdministrator(request, auth, db);
+    await verifyAdministrator(request, auth, db);
     let body;
     try {
       body = await request.json();
@@ -211,22 +111,11 @@ async function handleRequest(request, response) {
       archiveRef.get()
     ]);
     const liveProfile = profileSnapshot.exists ? profileSnapshot.data() : null;
-    if (
-      liveProfile?.accountStatus === "deleted"
-      && archiveSnapshot.data()?.archiveStatus === "complete"
-    ) {
-      response.status(200).json({
-        deleted: true,
-        recordCounts: archiveSnapshot.data().recordCounts || {}
-      });
-      return;
-    }
-
     const profile = liveProfile && liveProfile.accountStatus !== "deleted"
       ? liveProfile
       : archiveSnapshot.exists
         ? archiveSnapshot.data()
-        : null;
+        : liveProfile;
     if (!profile || profile.role !== "student") {
       throw httpError(404, "Learner account not found.");
     }
@@ -235,55 +124,160 @@ async function handleRequest(request, response) {
     try {
       authUser = await auth.getUser(uid);
     } catch (error) {
-      if (error.code !== "auth/user-not-found" || !archiveSnapshot.exists) throw error;
+      if (error.code !== "auth/user-not-found") throw error;
     }
-    const authEmail = String(authUser?.email || profile.email || "").trim();
-    const email = normalizeEmail(authEmail);
-    if (!email) throw httpError(409, "The learner has no account email to protect from re-registration.");
+    const emails = new Set([
+      normalizeEmail(authUser?.email),
+      normalizeEmail(profile.email)
+    ].filter(Boolean));
+    const emailKeys = new Set([
+      String(authUser?.email || "").trim(),
+      String(profile.email || "").trim(),
+      ...emails
+    ].filter(Boolean));
 
-    const archivedAt = archiveSnapshot.data()?.archivedAt || new Date().toISOString();
-    await archiveRef.set({
-      ...profile,
-      originalUid: uid,
-      archivedAt: archiveSnapshot.exists ? archiveSnapshot.data().archivedAt : archivedAt,
-      archivedBy: archiveSnapshot.exists ? archiveSnapshot.data().archivedBy : administrator.email,
-      archiveStatus: "archiving"
-    });
-    const recordCounts = await archiveStudentRecords(db, userRef, archiveRef, profile, uid);
-    await archiveRef.update({ recordCounts });
+    const relatedUids = new Set([uid]);
+    const profileRecords = [profile];
+    const relatedArchives = new Map();
+    const matchedUsers = [];
+    const matchedArchives = [];
+    for (const email of emails) {
+      const [users, archives] = await Promise.all([
+        db.collection("users").where("email", "==", email).get(),
+        db.collection("archived_students").where("email", "==", email).get()
+      ]);
+      matchedUsers.push(...users.docs);
+      matchedArchives.push(...archives.docs);
+    }
 
-    const tombstoneEmails = [...new Set([email, authEmail])];
-    await Promise.all(tombstoneEmails.map((emailKey) =>
-      db.collection("deleted_student_emails").doc(emailKey).set({
-        email,
-        uid,
-        archivedAt,
-        archivedBy: administrator.email,
-        archivePath: archiveRef.path
-      })
+    for (const snapshot of matchedUsers) {
+      const data = snapshot.data();
+      if (data.role !== "student") continue;
+      relatedUids.add(snapshot.id);
+      profileRecords.push(data);
+    }
+    for (const snapshot of matchedArchives) {
+      const data = snapshot.data();
+      if (data.role !== "student") continue;
+      relatedArchives.set(snapshot.ref.path, snapshot);
+      const archivedUid = data.originalUid || snapshot.id;
+      relatedUids.add(archivedUid);
+      profileRecords.push(data);
+    }
+
+    for (const relatedUid of relatedUids) {
+      const [relatedUser, relatedArchive] = await Promise.all([
+        db.collection("users").doc(relatedUid).get(),
+        db.collection("archived_students").doc(relatedUid).get()
+      ]);
+      if (relatedUser.exists && relatedUser.data().role === "student") {
+        profileRecords.push(relatedUser.data());
+      }
+      if (relatedArchive.exists && relatedArchive.data().role === "student") {
+        relatedArchives.set(relatedArchive.ref.path, relatedArchive);
+        profileRecords.push(relatedArchive.data());
+      }
+    }
+
+    const queries = [];
+    for (const relatedUid of relatedUids) {
+      queries.push(
+        db.collection("assignment_submissions").where("uid", "==", relatedUid).get(),
+        db.collection("project_submissions").where("uid", "==", relatedUid).get(),
+        db.collection("certificates").where("studentUid", "==", relatedUid).get(),
+        db.collection("conversations").where("participants", "array-contains", relatedUid).get(),
+        db.collection("posts").where("authorUid", "==", relatedUid).get(),
+        db.collectionGroup("replies").where("authorUid", "==", relatedUid).get(),
+        db.collection("phone_number_claims").where("uid", "==", relatedUid).get(),
+        db.collection("deleted_student_emails").where("uid", "==", relatedUid).get()
+      );
+    }
+    const querySnapshots = await Promise.all(queries);
+    const [assignmentSnapshots, projectSnapshots, certificateSnapshots, conversationSnapshots,
+      postSnapshots, replySnapshots, phoneClaimSnapshots, tombstoneSnapshots] = querySnapshots
+      .reduce((groups, snapshot, index) => {
+        groups[index % 8].push(...snapshot.docs);
+        return groups;
+      }, Array.from({ length: 8 }, () => []));
+
+    const certificateRefs = new Map();
+    for (const snapshot of certificateSnapshots) {
+      certificateRefs.set(snapshot.ref.path, snapshot);
+    }
+    for (const data of profileRecords) {
+      const number = data.internship?.certificate?.number;
+      if (number) {
+        const snapshot = await db.collection("certificates").doc(number).get();
+        if (snapshot.exists) certificateRefs.set(snapshot.ref.path, snapshot);
+      }
+    }
+
+    const directDocuments = [];
+    for (const relatedUid of relatedUids) {
+      directDocuments.push(
+        db.collection("payment_submissions").doc(relatedUid),
+        db.collection("payment_verifications").doc(relatedUid),
+        db.collection("phone_number_claim_owners").doc(relatedUid)
+      );
+    }
+    for (const emailKey of emailKeys) {
+      directDocuments.push(db.collection("deleted_student_emails").doc(emailKey));
+    }
+    const directSnapshots = await Promise.all(directDocuments.map((ref) => ref.get()));
+    const phoneOwnerSnapshots = directSnapshots.filter((snapshot) =>
+      snapshot.ref.parent.id === "phone_number_claim_owners"
+    );
+    const phoneClaimsToDelete = new Map(phoneClaimSnapshots.map((snapshot) => [snapshot.ref.path, snapshot]));
+    for (const ownerSnapshot of phoneOwnerSnapshots) {
+      const phone = String(ownerSnapshot.data()?.phone || "");
+      if (!phone) continue;
+      const claimSnapshot = await db.collection("phone_number_claims").doc(phone).get();
+      if (claimSnapshot.exists && relatedUids.has(claimSnapshot.data().uid)) {
+        phoneClaimsToDelete.set(claimSnapshot.ref.path, claimSnapshot);
+      }
+    }
+
+    for (const snapshot of directSnapshots) {
+      if (snapshot.ref.parent.id !== "deleted_student_emails" || !snapshot.exists) continue;
+      if (relatedUids.has(snapshot.data().uid)) tombstoneSnapshots.push(snapshot);
+    }
+
+    await Promise.all([...relatedUids].map((relatedUid) => deleteAuthUser(auth, relatedUid)));
+
+    const conversationRoots = new Map(conversationSnapshots.map((snapshot) => [snapshot.ref.path, snapshot]));
+    const postRoots = new Map(postSnapshots.map((snapshot) => [snapshot.ref.path, snapshot]));
+    await recursivelyDeleteSnapshots(db, replySnapshots);
+    await recursivelyDeleteSnapshots(db, [
+      ...conversationRoots.values(),
+      ...postRoots.values()
+    ]);
+
+    const flatDeletes = [
+      ...assignmentSnapshots,
+      ...projectSnapshots,
+      ...certificateRefs.values(),
+      ...phoneClaimsToDelete.values(),
+      ...tombstoneSnapshots,
+      ...directSnapshots.filter((snapshot) =>
+        snapshot.exists
+        && snapshot.ref.parent.id !== "deleted_student_emails"
+        && snapshot.ref.parent.id !== "phone_number_claim_owners"
+      )
+    ];
+    await recursivelyDeleteSnapshots(db, flatDeletes);
+    await Promise.all(phoneOwnerSnapshots.map((snapshot) => db.recursiveDelete(snapshot.ref)));
+    await recursivelyDeleteSnapshots(db, [...relatedArchives.values()]);
+    await Promise.all([...relatedUids].map((relatedUid) =>
+      db.recursiveDelete(db.collection("users").doc(relatedUid))
     ));
-    await deleteAuthUser(auth, uid);
 
-    await db.recursiveDelete(userRef);
-    await userRef.set({
-      uid,
-      role: "student",
-      accountStatus: "deleted",
-      deletedAt: archivedAt,
-      deletedBy: administrator.email
-    });
-    await archiveRef.update({
-      archiveStatus: "complete",
-      archivedAt,
-      archivedBy: administrator.email
-    });
-    response.status(200).json({ deleted: true, recordCounts });
+    response.status(200).json({ deleted: true });
   } catch (error) {
     console.error("Permanent learner deletion failed:", error);
     response.status(error.status || 500).json({
       error: error.status
         ? error.message
-        : "Could not complete permanent deletion. Check the archive before retrying or contact support."
+        : "Could not complete permanent deletion. Some data may already be removed; check Firebase Auth and Firestore before retrying."
     });
   }
 }
