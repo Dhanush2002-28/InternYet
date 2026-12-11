@@ -1,4 +1,5 @@
 import { getAdminServices } from "../../server/firebaseAdmin.js";
+import { invokeWithVercelAdapters } from "../../server/httpAdapter.js";
 
 function httpError(status, message) {
   const error = new Error(message);
@@ -175,7 +176,7 @@ async function verifyAdministrator(request, auth, db) {
   return { uid: decoded.uid, email: normalizeEmail(decoded.email) };
 }
 
-export default async function handler(request, response) {
+async function handleRequest(request, response) {
   if (request.method === "OPTIONS") {
     response.status(isAllowedOrigin(request) ? 204 : 403).end();
     return;
@@ -285,4 +286,8 @@ export default async function handler(request, response) {
         : "Could not complete permanent deletion. Check the archive before retrying or contact support."
     });
   }
+}
+
+export default function handler(request, response) {
+  return invokeWithVercelAdapters(request, response, handleRequest);
 }

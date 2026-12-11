@@ -1,3 +1,5 @@
+import { invokeWithVercelAdapters } from "../server/httpAdapter.js";
+
 const EMAIL_LIMIT_PER_IP = 30;
 const EMAIL_WINDOW_MS = 60 * 60 * 1000;
 const emailRateBuckets = new Map();
@@ -128,7 +130,7 @@ function templateParams(templateKey, params, recipient) {
   };
 }
 
-export default async function handler(request, response) {
+async function handleRequest(request, response) {
   if (request.method === "OPTIONS") {
     if (!isAllowedRequest(request)) {
       response.status(403).json({ error: "Cross-origin requests are not allowed." });
@@ -247,4 +249,8 @@ export default async function handler(request, response) {
     console.error("EmailJS request failed:", error);
     response.status(502).json({ error: "Email delivery failed." });
   }
+}
+
+export default function handler(request, response) {
+  return invokeWithVercelAdapters(request, response, handleRequest);
 }

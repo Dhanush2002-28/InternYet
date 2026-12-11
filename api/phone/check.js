@@ -1,4 +1,5 @@
 import { getAdminServices } from "../../server/firebaseAdmin.js";
+import { invokeWithVercelAdapters } from "../../server/httpAdapter.js";
 
 const PHONE_CHECK_LIMIT = 20;
 const PHONE_CHECK_WINDOW_MS = 60 * 1000;
@@ -158,7 +159,7 @@ async function verifyUser(request, auth, db) {
   return decoded.uid;
 }
 
-export default async function handler(request, response) {
+async function handleRequest(request, response) {
   if (request.method === "OPTIONS") {
     response.status(isAllowedOrigin(request) ? 204 : 403).end();
     return;
@@ -202,4 +203,8 @@ export default async function handler(request, response) {
         : "Could not check the mobile number. Please try again or contact the admin."
     });
   }
+}
+
+export default function handler(request, response) {
+  return invokeWithVercelAdapters(request, response, handleRequest);
 }
