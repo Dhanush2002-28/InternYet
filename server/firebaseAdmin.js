@@ -21,9 +21,13 @@ export function getAdminServices() {
     throw configurationError("The Firebase Admin service account configuration is invalid.");
   }
 
-  const projectId = process.env.FIREBASE_PROJECT_ID
-    || process.env.VITE_FIREBASE_PROJECT_ID
-    || serviceAccount.project_id;
+  const configuredProjectId = process.env.FIREBASE_PROJECT_ID;
+  const clientProjectId = process.env.VITE_FIREBASE_PROJECT_ID;
+  if (configuredProjectId && clientProjectId && configuredProjectId !== clientProjectId) {
+    throw configurationError("Firebase Admin and client project IDs must match.");
+  }
+
+  const projectId = configuredProjectId || clientProjectId || serviceAccount.project_id;
   if (!serviceAccount.project_id || serviceAccount.project_id !== projectId) {
     throw configurationError("Firebase Admin credentials do not match the configured project.");
   }

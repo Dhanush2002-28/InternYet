@@ -129,7 +129,6 @@ service cloud.firestore {
           && request.resource.data.internship.status == 'registered'
           && registrationAccepting()
           && hasGoogleProvider()
-          && !exists(/databases/$(database)/documents/deleted_student_emails/$(request.auth.token.email))
           || (request.resource.data.role == 'mentor'
               && exists(/databases/$(database)/documents/approvedMentors/$(request.auth.token.email)))
           || (request.resource.data.role == 'admin'

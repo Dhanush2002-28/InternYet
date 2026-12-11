@@ -136,16 +136,6 @@ async function ensureProfile(firebaseUser, extra = {}) {
           throw error;
         }
 
-        const authEmail = String(tokenResult.claims.email || firebaseUser.email || "").trim();
-        if (authEmail) {
-          stage = "checking whether this email was permanently archived";
-          const archivedEmail = await getDoc(doc(db, "deleted_student_emails", authEmail));
-          if (archivedEmail.exists()) {
-            const error = new Error("This account was permanently deleted. Contact the admin if you need access.");
-            error.code = "account/deleted";
-            throw error;
-          }
-        }
       }
 
       const base = {

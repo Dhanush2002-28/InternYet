@@ -97,41 +97,79 @@ export async function saveProfile(uid, patch) {
 
 export async function checkPhoneNumber(phone, { reserve = false } = {}) {
   const normalizedPhone = normalizeIndianMobileNumber(phone);
+  console.info("[phone-check] started", { reserve });
   if (!isValidMobileNumber(normalizedPhone)) {
     const error = new Error("Enter a valid 10-digit Indian mobile number.");
     error.code = "phone/invalid";
+    console.warn("[phone-check] stopped: invalid number format");
     throw error;
   }
   if (!isFirebaseConfigured) {
     const currentUser = demo.demoCurrentUser();
-    if (!currentUser) throw new Error("Sign in before checking the mobile number.");
-    return demo.demoCheckPhoneNumber(currentUser.uid, normalizedPhone, reserve);
+    if (!currentUser) {
+      console.error("[phone-check] stopped: no signed-in demo user");
+      throw new Error("Sign in before checking the mobile number.");
+    }
+    const result = demo.demoCheckPhoneNumber(currentUser.uid, normalizedPhone, reserve);
+    console.info("[phone-check] demo result", {
+      available: result?.available === true,
+      reserved: result?.reserved === true
+    });
+    return result;
   }
   if (!auth?.currentUser) {
+    console.error("[phone-check] stopped: no current Firebase user");
     throw new Error("Sign in before checking the mobile number.");
   }
 
-  const idToken = await auth.currentUser.getIdToken();
-  const response = await fetch("/api/phone/check", {
-    method: "POST",
-    headers: {
-      "content-type": "application/json",
-      authorization: `Bearer ${idToken}`
-    },
-    body: JSON.stringify({ phone: normalizedPhone, reserve })
-  });
+  let idToken;
+  try {
+    idToken = await auth.currentUser.getIdToken();
+  } catch (error) {
+    console.error("[phone-check] failed to obtain Firebase token", { code: error?.code || "unknown" });
+    throw error;
+  }
+
+  console.info("[phone-check] sending request", { reserve });
+  let response;
+  try {
+    response = await fetch("/api/phone/check", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        authorization: `Bearer ${idToken}`
+      },
+      body: JSON.stringify({ phone: normalizedPhone, reserve })
+    });
+  } catch (error) {
+    console.error("[phone-check] request failed before receiving a response", {
+      reserve,
+      code: error?.code || "network-error"
+    });
+    throw error;
+  }
+
   let data = null;
   try {
     data = await response.json();
   } catch {
     data = null;
   }
+  console.info("[phone-check] response received", {
+    reserve,
+    status: response.status,
+    ok: response.ok,
+    code: data?.code || null,
+    available: data?.available === true,
+    reserved: data?.reserved === true
+  });
   if (!response.ok) {
     const error = new Error(
       data?.error
       || `The mobile-number check is unavailable (HTTP ${response.status}). Use Vercel locally or contact the admin.`
     );
     error.code = data?.code || "phone/check-failed";
+    console.warn("[phone-check] rejected", { reserve, status: response.status, code: error.code });
     throw error;
   }
   if (data?.available !== true || (reserve && data.reserved !== true)) {
@@ -139,6 +177,7 @@ export async function checkPhoneNumber(phone, { reserve = false } = {}) {
       "The mobile-number check service is unavailable. Use Vercel locally or contact the admin."
     );
     error.code = "phone/check-failed";
+    console.error("[phone-check] unexpected success response", { reserve });
     throw error;
   }
   return true;

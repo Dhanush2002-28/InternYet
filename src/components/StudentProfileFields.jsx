@@ -112,13 +112,9 @@ export default function StudentProfileFields({
                 onChange("phone", digits ? `+91${digits}` : "");
               }}
               onBlur={onPhoneBlur}
-              aria-describedby={fieldId("phone-hint")}
               required
             />
           </div>
-          <span className="hint" id={fieldId("phone-hint")}>
-            +91 is fixed. Enter 10 digits; the number is not OTP-verified.
-          </span>
           {phoneStatus === "checking" && <span className="hint" role="status">Checking number availability…</span>}
           {phoneMessage && (
             <span

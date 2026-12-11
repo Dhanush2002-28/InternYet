@@ -566,11 +566,6 @@ export async function demoSignIn({ email, password }) {
 export async function demoSignUp({ name, email, password, role }) {
   await demoSeed();
   const users = read(KEYS.users, []);
-  if (read(KEYS.archivedStudents, []).some((record) =>
-    String(record.email || "").toLowerCase() === String(email).toLowerCase()
-  )) {
-    throw new Error("This account was permanently deleted. Contact the admin if you need access.");
-  }
   if (users.some((u) => u.email.toLowerCase() === String(email).toLowerCase())) {
     const err = new Error("An account with this email already exists.");
     err.code = "auth/email-already-in-use";

@@ -9,6 +9,7 @@ import {
 } from "../data/store";
 import { sendRegistrationEmail } from "../services/emailService";
 import { organization } from "../config/organization";
+import { auth } from "../firebase/app";
 import { initials } from "../utils/format";
 import {
   isValidMobileNumber,
@@ -107,10 +108,14 @@ export default function CompleteProfile() {
         .then(() => saveProfile(user.uid, draft));
       saveQueue.current.then(
         () => {
+          console.info("[profile-draft] saved");
           if (active) setDraftState("saved");
         },
         (saveError) => {
-          console.error("Profile draft could not be saved:", saveError);
+          console.error("[profile-draft] save failed", {
+            code: saveError?.code || "unknown",
+            message: saveError?.message || "No error message"
+          });
           if (active) {
             setDraftState("error");
             setDraftError("Your latest profile changes could not be saved. Check your connection and try again.");
@@ -161,22 +166,29 @@ export default function CompleteProfile() {
       phoneCheckSequence.current += 1;
       setPhoneStatus("invalid");
       setPhoneMessage("Enter a valid 10-digit Indian mobile number.");
+      console.info("[phone-check] blur stopped: invalid number format");
       return;
     }
 
     const sequence = ++phoneCheckSequence.current;
     setPhoneStatus("checking");
     setPhoneMessage("");
+    console.info("[phone-check] blur check started");
     try {
       await checkPhoneNumber(phone);
       if (sequence === phoneCheckSequence.current) {
-        setPhoneStatus("available");
-        setPhoneMessage("This number is available.");
+        setPhoneStatus("");
+        console.info("[phone-check] blur check completed");
       }
     } catch (phoneError) {
       if (sequence !== phoneCheckSequence.current) return;
       setPhoneStatus(phoneError.code === "phone/already-in-use" ? "taken" : "error");
-      setPhoneMessage(phoneError.message || "Could not check this number.");
+      console.warn("[phone-check] blur check failed", { code: phoneError.code || "unknown" });
+      setPhoneMessage(
+        phoneError.code === "phone/already-in-use"
+          ? "This number is already registered."
+          : phoneError.message || "Could not check this number."
+      );
     }
   }
 
@@ -203,39 +215,62 @@ export default function CompleteProfile() {
     setNotice("");
     const validationError = validateStudentProfile(form);
     if (validationError) {
+      console.warn("[profile-submit] stopped: form validation failed");
       setError(validationError);
       return;
     }
 
     setBusy(true);
     window.clearTimeout(saveTimer.current);
+    let submitStep = "load-registration-settings";
+    console.info("[profile-submit] started");
     try {
       const currentSettings = await getRegistrationSettings();
       setRegistrationSettings(currentSettings);
+      console.info("[profile-submit] registration settings loaded", {
+        accepting: currentSettings.accepting !== false
+      });
       if (currentSettings.accepting === false) {
+        console.info("[profile-submit] stopped: registration is closed");
         setBusy(false);
         return;
       }
+      submitStep = "wait-for-draft-save";
       await saveQueue.current.catch(() => undefined);
+      console.info("[profile-submit] draft save queue drained");
+      submitStep = "reserve-phone";
+      console.info("[profile-submit] phone reservation started");
       await checkPhoneNumber(normalizeIndianMobileNumber(form.phone), { reserve: true });
+      console.info("[profile-submit] phone reservation completed");
+      if (auth?.currentUser) await auth.currentUser.getIdToken(true);
       const now = new Date().toISOString();
       const studentName = `${form.title} ${form.name.trim()}`.trim();
+      submitStep = "save-final-profile";
+      console.info("[profile-submit] final profile save started");
       await saveProfile(user.uid, {
         ...profilePayload(form),
         registrationSubmittedAt: now,
         internship: { status: "in-progress" }
       });
+      console.info("[profile-submit] final profile save completed");
+      submitStep = "send-registration-email";
       try {
         await sendRegistrationEmail({
           name: studentName,
           email: form.email.trim().toLowerCase()
         });
+        console.info("[profile-submit] registration email sent");
         setNotice("Registration is complete and a confirmation email was sent.");
       } catch (emailError) {
-        console.error("Course enrollment email failed", emailError);
+        console.error("[profile-submit] registration email failed", {
+          code: emailError?.code || "unknown",
+          message: emailError?.message || "No error message"
+        });
         setNotice("Registration is complete, but the confirmation email could not be sent. Use the contact link in the footer.");
       }
+      submitStep = "refresh-profile";
       await refreshProfile();
+      console.info("[profile-submit] completed");
       window.setTimeout(() => navigate("/student/payment"), 1200);
     } catch (saveError) {
       let errorMessage = "Could not save your profile. Please try again or use the contact link in the footer.";
@@ -259,7 +294,11 @@ export default function CompleteProfile() {
         }
       }
       setError(errorMessage);
-      console.error(saveError);
+      console.error("[profile-submit] failed", {
+        step: submitStep,
+        code: saveError?.code || "unknown",
+        message: saveError?.message || "No error message"
+      });
       setBusy(false);
     }
   }

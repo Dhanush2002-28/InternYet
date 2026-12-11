@@ -713,10 +713,6 @@ select.input:disabled {
   line-height: 1.4;
 }
 
-.phone-availability-available {
-  color: var(--green);
-}
-
 .phone-availability-taken,
 .phone-availability-error,
 .phone-availability-invalid {

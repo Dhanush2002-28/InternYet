@@ -70,14 +70,22 @@ async function assertPhoneAvailable(db, phone, uid) {
     db.collection("archived_students").get(),
     db.collection("phone_number_claims").doc(phone).get()
   ]);
-  const inUse = users.docs.some((user) =>
+  const userConflict = users.docs.some((user) =>
     user.id !== uid && phoneFromStoredValue(user.data().phone) === phone
-  ) || archivedStudents.docs.some((student) =>
+  );
+  const archiveConflict = archivedStudents.docs.some((student) =>
     student.data().originalUid !== uid
     && phoneFromStoredValue(student.data().phone) === phone
-  ) || (claim.exists && claim.data().uid !== uid);
-  if (inUse) {
-    throw httpError(409, "phone/already-in-use", "This mobile number is already registered.");
+  );
+  const claimConflict = claim.exists && claim.data().uid !== uid;
+  const conflictSources = [];
+  if (userConflict) conflictSources.push("users");
+  if (archiveConflict) conflictSources.push("archived_students");
+  if (claimConflict) conflictSources.push("phone_number_claims");
+  if (conflictSources.length > 0) {
+    const error = httpError(409, "phone/already-in-use", "This mobile number is already registered.");
+    error.conflictSources = conflictSources;
+    throw error;
   }
 }
 
@@ -173,13 +181,18 @@ async function handleRequest(request, response) {
     return;
   }
 
+  let step = "initialize";
   try {
+    step = "initialize-admin";
     const { auth, db } = getAdminServices();
+    step = "verify-user";
     const uid = await verifyUser(request, auth, db);
+    step = "rate-limit";
     if (isRateLimited(uid)) {
       throw httpError(429, "phone/rate-limited", "Too many number checks. Wait a minute and try again.");
     }
 
+    step = "parse-request";
     let body;
     try {
       body = await request.json();
@@ -191,11 +204,26 @@ async function handleRequest(request, response) {
       throw httpError(400, "phone/invalid", "Enter a valid 10-digit Indian mobile number.");
     }
 
+    console.info("[phone-check] request accepted", { reserve: body?.reserve === true });
+    step = "check-availability";
     await assertPhoneAvailable(db, phone, uid);
-    if (body?.reserve === true) await reservePhone(db, uid, phone);
+    console.info("[phone-check] availability passed", { reserve: body?.reserve === true });
+    if (body?.reserve === true) {
+      step = "reserve-phone";
+      console.info("[phone-check] reservation started");
+      await reservePhone(db, uid, phone);
+      console.info("[phone-check] reservation completed");
+    }
+    step = "send-response";
     response.status(200).json({ available: true, reserved: body?.reserve === true });
+    console.info("[phone-check] request completed", { reserved: body?.reserve === true });
   } catch (error) {
-    console.error("Mobile-number availability check failed:", error);
+    console.error("[phone-check] request failed", {
+      step,
+      status: error.status || 500,
+      code: error.code || "phone/check-failed",
+      conflictSources: error.conflictSources || []
+    });
     response.status(error.status || 500).json({
       code: error.code || "phone/check-failed",
       error: error.status

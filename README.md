@@ -114,9 +114,9 @@ course fee and signatory. These values appear in the UI and course certificates.
 Admins can permanently delete a learner's Firebase Auth account and active profile from
 **Admin → Learners**. Before deletion, the server copies the profile and related payment,
 assignment/project submission, certificate, notification, conversation/message, and post/reply
-records into the admin-only `archived_students` collection. A normalized email tombstone is kept
-in `deleted_student_emails`; Google sign-in with that email is rejected, and Firestore rules also
-deny creation of a replacement student profile. The archived records remain available to admins.
+records into the admin-only `archived_students` collection. The learner may create a new account
+with the same verified Google email after deletion. This creates a fresh profile; archived records
+remain available to admins and are not restored or linked to the new account.
 
 The mobile-number availability check and reservation also use a server-side endpoint with the
 Firebase Admin SDK, so the same credentials are required for phone uniqueness checks. To enable
