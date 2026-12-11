@@ -1,43 +1,41 @@
-# Internship Portal
+# VLSI Course Portal
 
-An end-to-end internship registration, classes and certification portal built with **React (Vite)**,
+An end-to-end VLSI course registration and documentation portal built with **React (Vite)**,
 **Firebase** (Auth + Firestore) and **jsPDF**, deployable on **Vercel**.
 
 ## Features
 
-- **Registration + login** for students — Google OAuth (Sign in with Google) or email/password.
-- **Automated offer letters** — generated the moment a student completes registration; no manual
-  designing, scales to 50+ students. Downloadable PDF from the student profile.
-- **Student profiles** — personal + academic details, phone, address, skills, offer letter and
-  internship status stored per student.
-- **Live classes on Google Meet** — mentors schedule classes with a Meet link; students see them
-  instantly and join with one click.
-- **Automated internship certificates** — a mentor marks a student complete and a certificate PDF
+- **Resumable registration + login** — learners sign in with Google, complete a profile with a
+  required but unverified mobile number, then submit payment details. Draft progress is saved in
+  Firestore.
+- **Payment-gated learner access** — the learner dashboard and course documents open only after an
+  admin verifies payment.
+- **Registration confirmation** — registration details are recorded once; no offer-letter or
+  enrollment-record document is generated.
+- **Learner profiles** — title, profile picture, contact and academic information, current and
+  previous qualifications, and CGPA/percentage results. Submitted enrollment details are locked.
+- **Automated course certificates** — an instructor marks a student complete and a certificate PDF
   with a unique ID is issued instantly.
+- **Assignments and projects** — mentors publish shared assignments; learners submit responses and
+  individual projects, which mentors can grade with feedback.
 - **UPI fee collection** - students are deterministically assigned one of the admin-uploaded UPI QR
   codes (any number; each can be enabled/disabled; a global pause switch stops everything).
   Students pay via a one-tap UPI deep link (per-slot UPI ID) or by scanning the QR, then
   submit payer name, bank, last-4-digit transaction ID and a compulsory payment screenshot
   for the admin to cross-verify.
-- **Payment gating** - until a student's payment is verified, their modules (classes, forum,
-  offer letter, certificate, messages) are locked by route guards, the nav hides them and the
-  dashboard masks module data; the admin's verification unlocks everything live.
-- **Student forum** - a real-time discussion board where the batch talks through projects,
-  reviews and preparation; mentors and admin can reply as staff.
-- **One-on-one messages** - private chats between student and mentor, student and admin,
-  and mentor and admin, with unread counts.
-- **Real-time notifications** - an in-app bell for new messages, forum replies on your
-  discussions, class scheduling/updates and certificate issuance.
-- **Email notifications (Resend)** - the offer letter is emailed when a student completes
-  their profile, a confirmation is emailed when the admin verifies a payment, and the
-  certificate is emailed on completion. Delivery is handled by a server-side Vercel API.
-- **Mentor module** — full student directory, class scheduling/management, certificate issuance.
-- **Admin module** — program overview, mentor approval, all-user list.
+- **Registration control** — admins can stop or resume new registrations; Firestore rules enforce
+  the setting as well as the registration page.
+- **Admin payment analytics** — verified and pending totals plus monthly verification counts.
+- **Email notifications (EmailJS)** — one email after registration and one after payment verification,
+  sent through a server-side API with an IP rate limit.
+- **Focused portal navigation** — learner dashboard, assignments, projects, certificate/NDA
+  documents, and profile.
+- **Admin module** — registration control, editable learner profiles, reversible learner deactivation,
+  instructor approval, user list and payments.
 - **Secure by design** — role-based protected routes, fallback 404/403 pages, Firestore security
   rules, security response headers on Vercel, and passwords handled server-side by Firebase Auth.
 - **Offline demo mode** — with no Firebase env vars the app runs entirely on a built-in
-  localStorage mock backend (seeded admin, mentor, students, classes, forum posts, a live chat
-  and notifications), so the whole portal
+  localStorage mock backend (seeded admin, mentor, learners and payment records), so the portal
   can be tested on a PC without internet.
 - **Installable on mobile (PWA)** - web manifest, app icons and a service worker let students
   "Add to Home Screen" / "Install app" on Android and iOS; it opens full-screen like a native
@@ -48,15 +46,15 @@ An end-to-end internship registration, classes and certification portal built wi
 | Layer      | Choice                                        |
 | ---------- | --------------------------------------------- |
 | Frontend   | React 18 + Vite, React Router 6                |
-| Auth       | Firebase Auth (Google OAuth + email/password) |
+| Auth       | Firebase Auth (Google OAuth; legacy email/password sign-in) |
 | Database   | Cloud Firestore                                |
-| PDF        | jsPDF (offer letter A4, certificate A4 landscape) |
+| PDF        | jsPDF (course certificate A4 landscape)             |
 | Hosting    | Vercel (SPA rewrites + security headers)      |
 
 ## Quick start (offline / demo mode)
 
 The app runs in **demo mode** whenever Firebase env vars are absent. Demo mode stores data in your
-browser (localStorage) and seeds an admin, a mentor and seven students, plus sample classes, a payment pool (3 demo QRs with UPI IDs, one pending payment to verify as admin).
+browser (localStorage) and seeds an admin, a mentor and seven learners, plus sample payment records.
 Passwords are hashed (SHA-256 via WebCrypto) in demo mode; in production Firebase handles
 password hashing server-side.
 
@@ -82,17 +80,21 @@ Open http://localhost:5173 and sign in with one of the demo accounts:
 
 ## Customizing your organization
 
-Edit `src/config/organization.js` — organization name, program name, address, contact, duration,
-stipend and signatory. These values appear in the UI, offer letters and certificates.
+Edit `src/config/organization.js` — organization name, VLSI course name, address, contact, duration,
+course fee and signatory. These values appear in the UI and course certificates.
 
 ## Firebase setup (production)
 
 1. **Create a project** at https://console.firebase.google.com.
-2. **Authentication → Sign-in method**: enable **Google** and **Email/Password**.
+2. **Authentication → Sign-in method**: enable **Google** and **Email/Password**. Users who sign in
+   with Google are prompted once to create a password, which lets them also sign in with email.
+   Phone authentication is not used; the mobile number is collected as an unverified profile field.
 3. **Authorized domains** (Authentication → Settings → Authorized domains): add
    `localhost` and your Vercel domain (e.g. `yourapp.vercel.app`).
 4. **Firestore Database**: create the database (production mode).
-5. **Firestore rules**: open the Rules tab and paste the contents of `firestore.rules`.
+5. **Firestore rules**: open the Rules tab, paste the contents of `firestore.rules`, and click
+   **Publish**. Changes to the local file do not update Firebase until published to the same project
+   used by the app.
 6. **Register a Web App** (Project settings → Your apps → Web) and copy the config.
 7. Create `.env` from `.env.example` and fill in:
 
@@ -107,43 +109,79 @@ stipend and signatory. These values appear in the UI, offer letters and certific
 
 8. `npm run dev` — the demo banner disappears and the app talks to Firebase.
 
-## Resend setup (optional - emails)
+## Permanent learner deletion
 
-The portal sends offer letters, payment confirmations and certificates through the server-side
-`/api/send-email` endpoint.
+Admins can permanently delete a learner's Firebase Auth account and active profile from
+**Admin → Learners**. Before deletion, the server copies the profile and related payment,
+assignment/project submission, certificate, notification, conversation/message, and post/reply
+records into the admin-only `archived_students` collection. A normalized email tombstone is kept
+in `deleted_student_emails`; Google sign-in with that email is rejected, and Firestore rules also
+deny creation of a replacement student profile. The archived records remain available to admins.
 
-1. Create a Resend account and verify a sending domain.
-2. Create a Resend API key.
+The mobile-number availability check and reservation also use a server-side endpoint with the
+Firebase Admin SDK, so the same credentials are required for phone uniqueness checks. To enable
+these endpoints, add `FIREBASE_ADMIN_SERVICE_ACCOUNT_JSON` (the complete service
+account JSON as one environment-variable value) and `FIREBASE_PROJECT_ID` to local `.env` and
+Vercel Environment Variables. Keep this credential server-side and never commit it or prefix it
+with `VITE_`. Publish the updated `firestore.rules` to Firebase. Use `vercel dev` to test the
+serverless deletion endpoint locally; plain `npm run dev` includes a Vite middleware for
+`/api/phone/check` but does not serve `/api/admin/delete-student`.
+
+## EmailJS setup (optional - emails)
+
+The portal sends a registration confirmation and payment confirmation through the server-side
+`/api/send-email` endpoint. Certificate emails are intentionally disabled.
+
+1. Create an EmailJS service and two templates: registration and payment confirmation. Use
+   `email-templates/registration-confirmation.html` and
+   `email-templates/payment-confirmation.html` as their HTML content.
+2. Set each template's recipient to `{{to_email}}`; the service ID is `service_53xrdck`.
+   Set the registration subject to `Your {{program}} registration is confirmed` and the payment
+   subject to `Course payment verified — {{organization}}`. Registration variables are
+   `student_name`, `organization`, `program`, `duration`, `contact_email`, `contact_phone`, and
+   `registered_at`. Payment variables are `student_name`, `organization`, `fee`, `qr_slot`,
+   `payer_name`, `payer_bank`, `transaction_ref`, `verified_by`, and `verified_at`.
 3. Add these server-only variables to `.env` locally or Vercel:
 
    ```text
-   RESEND_API_KEY=re_...
-   RESEND_FROM_EMAIL=portal@example.com
-   RESEND_FROM_NAME=Internship Portal
+   EMAILJS_SERVICE_ID=service_53xrdck
+   EMAILJS_PUBLIC_KEY=
+   EMAILJS_PRIVATE_KEY=
+   EMAILJS_REGISTRATION_TEMPLATE_ID=template_867q7tr
+   EMAILJS_PAYMENT_TEMPLATE_ID=template_9h924nm
    ```
 
-Do not prefix Resend variables with `VITE_`. The API key must remain server-side. Redeploy after
-changing Vercel environment variables.
+Do not prefix EmailJS keys with `VITE_`; the private key must remain server-side. The endpoint
+limits requests to 30 per IP per hour per running server instance, in addition to EmailJS account
+limits. Redeploy after changing Vercel environment variables.
 
 ## Roles and how accounts are provisioned
 
 | Role    | How they get an account                                                            |
 | ------- | ---------------------------------------------------------------------------------- |
-| Student | Self-registration (Google or email/password). Offer letter generated on profile completion. |
+| Student | Sign in with Google, enter the required mobile number and profile details, and submit payment details. Registration and payment progress resume from Firestore; dashboard access begins after admin payment verification. |
 | Mentor  | **Admin** approves the mentor's **Google email** in Admin → Mentors. The mentor then signs in with that Google account; the first sign-in creates the mentor account (verified by Firestore rules). |
 | Admin   | One-time setup: in the Firebase console, create the document `adminAllowlist/<your-email>` in Firestore (empty doc is fine). Then sign in with that Google account — the first sign-in creates the admin account. |
 
 Firestore rules (`firestore.rules`) enforce:
 
-- Students can create their own `users/{uid}` doc as `student` and afterwards edit only their
-  own profile fields - `role`/`uid`/`createdAt` are immutable, `internship` and `offerLetter`
-  are first-write-only (prevents self-issued certificates and offer-letter tampering).
-- Mentors/admins can write only the `internship` block on student docs (completion,
-  certificate issue/revoke) - no role changes, no cross-role tampering.
+- A Google-authenticated learner profile is created at step 1 so signup can resume. Final registration
+  submission requires a valid mobile number in the profile; the number is not verified by SMS.
+  Registration closure is enforced for profile creation and submission.
+- Before registration is submitted, students can update their profile fields. After submission,
+  only the profile picture is self-editable; `role`/`uid`/`createdAt` and registration details are
+  immutable.
+- Payment drafts are editable only before submission. Student routes require submitted registration
+  and remain payment-only until an admin verification record is present.
+- Mentors/admins can publish assignments and grade assignment and project submissions; learners can
+  read shared assignments, submit their own work, and read their grades and feedback.
+- Mentors can write only the legacy `internship` block on student docs (completion, certificate
+  issue/revoke). Admins can also edit learner profile/enrollment fields and deactivate/reactivate
+  portal access; learner records are retained and role/identity fields remain immutable.
 - Notifications: self-inbox or staff-only. Payment: pause switch admin-only and enforced on
   submission writes; QR assignment does not use a client-writable rotation counter; verifications are
   mentor/admin-only.
-- Only mentors/admins can list students and manage classes.
+- Only mentors/admins can list student profiles.
 - Only admins manage the approved-mentors list; the `adminAllowlist` list is console-managed only.
 
 ## Deploying to Vercel
@@ -153,15 +191,16 @@ Firestore rules (`firestore.rules`) enforce:
    ```bash
    git init
    git add .
-   git commit -m "Internship portal"
+   git commit -m "VLSI course portal"
    git branch -M main
    git remote add origin https://github.com/<you>/<repo>.git
    git push -u origin main
    ```
 
 2. At https://vercel.com → **Add New → Project** → import the repo. Vercel auto-detects Vite.
-3. In **Environment Variables**, add all six `VITE_FIREBASE_*` values from your `.env`, plus
-   `RESEND_API_KEY`, `RESEND_FROM_EMAIL`, and `RESEND_FROM_NAME` if email delivery is enabled.
+3. In **Environment Variables**, add all six `VITE_FIREBASE_*` values from your `.env`, plus the
+   EmailJS variables above if email delivery is enabled and the Firebase Admin variables above
+   if permanent learner deletion is enabled.
 4. **Deploy**.
 5. After deployment, add your `*.vercel.app` (and custom) domain to Firebase
    **Authentication → Authorized domains** for Google sign-in.
@@ -176,20 +215,21 @@ src/
   config/organization.js   # your org details (used in UI + PDFs)
   firebase/                # firebase config + app init (no-op in demo mode)
   data/                    # auth.js + store.js: unified Firebase/demo data layer
-  services/emailService.js # Resend client for offer letter, payment, and certificate emails
+  services/emailService.js # registration and payment email requests
   context/AuthContext.jsx  # session + profile state
-  components/              # layout, route guards (incl. PaymentGate), class card, loaders
+  components/              # layout, route guards, learner profile fields, loaders
   pages/
     Landing.jsx            # public marketing page
     Login.jsx Register.jsx # auth
-    CompleteProfile.jsx    # student profile wizard (issues offer letter)
+    CompleteProfile.jsx    # learner profile wizard (records one-time registration)
     Verify.jsx           # public certificate verification portal (/verify)
-    student/               # dashboard, payment, profile, offer letter, certificate, classes
-    mentor/                # dashboard, student directory, scheduling, classes
+    student/               # dashboard, assignments, projects, payment, profile, documents
+    mentor/                # dashboard, assignments and grading, learner directory
     admin/                 # overview, students, mentor approvals, payments, all users
-  utils/pdf/               # offerLetter.js + certificate.js (jsPDF generators)
+  utils/pdf/               # certificate.js (jsPDF generator)
                            # jspdf-fallback.js (offline PDF preview, auto-activated)
-api/send-email.js            # server-side Resend email endpoint
+api/send-email.js            # server-side EmailJS endpoint
+api/admin/delete-student.js  # secure permanent learner deletion and archive endpoint
 ```
 
 ## Troubleshooting
@@ -203,28 +243,12 @@ api/send-email.js            # server-side Resend email endpoint
 - **`auth/invalid-api-key`** — a `.env` with placeholder or partial Firebase values. Delete the
   `.env` (demo mode) or fill all `VITE_FIREBASE_*` values; incomplete config now falls back to
   demo mode with a console warning instead of crashing.
-- **`auth/operation-not-allowed`** — Google or Email/Password provider not enabled in Firebase.
+- **`auth/operation-not-allowed`** — Google provider not enabled in Firebase.
 - **Popup not opening** — allow pop-ups for the site, or the domain is missing from authorized domains.
-- **Firestore permission denied** — rules not deployed, or a role mismatch (see `firestore.rules`).
+- **Google signup says Firestore permission denied** — publish the current `firestore.rules` to the
+  same Firebase project used by the app. Google-only profile creation is explicitly allowed for the
+  first signup step; local rule-file edits are not live until published.
 - **Demo data gone** — demo data lives in localStorage; use the "Reset demo data" link in the banner.
 - **CSP blocking something on Vercel** — relax the CSP header in `vercel.json` if you add external assets.
 
-## Future Enhancements
-
-### Attendance System (designed, deferred)
-Proxy-proof attendance for Google Meet classes, zero manual entry by mentors.
-
-- **Recommended path (free Gmail accounts):** Live QR check-in - the class page auto-generates
-  a QR during class (rolling 60s nonce, screenshots die fast); students scan with their own
-  logged-in phone and tap once to check in. Students must join Meet with the same Google
-  account they registered with (portal shows an "attending as <email>" banner). Optional:
-  mentor takes one participants-panel screenshot at class end as evidence.
-- **Fully automatic path (requires Google Workspace domain):** small Vercel serverless
-  function polls the Admin SDK Reports API after each class and stores per-account
-  `join`/`leave` events - attendance written straight from Google's own records.
-- **Optional hardening:** on-device selfie liveness check at check-in (face-api.js, image
-  never leaves the device) + admin audit tab flagging anomalies (shared device/IP, late marks).
-- **Data shape (demo localStorage and Firestore, identical):** `attendance/{classId}` doc with
-  `{ window, nonce, records: { studentId: { ts, device, status } } }`.
-- **Hook:** attendance % can gate certificate eligibility (e.g. 75% required).
 - **Why deferred:** keep current scope; revisit after the Firebase + Vercel go-live is stable.

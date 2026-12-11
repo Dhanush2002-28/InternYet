@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useAuth } from "../../context/AuthContext";
 import { organization } from "../../config/organization";
 import {
@@ -6,14 +6,19 @@ import {
   createPaymentSubmission,
   getPaymentQrcodes,
   getPaymentSubmission,
+  savePaymentDraft,
   submitPaymentDetails,
   subscribePaymentSettings,
   subscribePaymentVerification
 } from "../../data/store";
 import EmptyState from "../../components/EmptyState";
 import { FullPageLoader } from "../../components/FullPageLoader";
+import SignupStepper from "../../components/SignupStepper";
 import { formatDate } from "../../utils/format";
 import { isNonEmpty } from "../../utils/validators";
+
+const ACCEPTED_PROOF_TYPES = ["image/png", "image/jpeg", "image/webp"];
+const MAX_PROOF_BYTES = 5 * 1024 * 1024;
 
 async function readProofImage(file, maxSide = 1280) {
   const rawUrl = await new Promise((resolve, reject) => {
@@ -32,10 +37,20 @@ async function readProofImage(file, maxSide = 1280) {
   const width = Math.max(1, Math.round(image.width * scale));
   const height = Math.max(1, Math.round(image.height * scale));
   const canvas = document.createElement("canvas");
-  canvas.width = width;
-  canvas.height = height;
-  canvas.getContext("2d").drawImage(image, 0, 0, width, height);
-  return canvas.toDataURL("image/jpeg", 0.72);
+  let currentWidth = width;
+  let currentHeight = height;
+  for (const quality of [0.72, 0.62, 0.52, 0.42]) {
+    canvas.width = currentWidth;
+    canvas.height = currentHeight;
+    const context = canvas.getContext("2d");
+    if (!context) throw new Error("Could not process the screenshot.");
+    context.drawImage(image, 0, 0, currentWidth, currentHeight);
+    const result = canvas.toDataURL("image/jpeg", quality);
+    if (result.length <= 950000) return result;
+    currentWidth = Math.max(1, Math.round(currentWidth * 0.8));
+    currentHeight = Math.max(1, Math.round(currentHeight * 0.8));
+  }
+  throw new Error("Screenshot is too large to save. Please choose a simpler image.");
 }
 
 export default function StudentPayment() {
@@ -45,23 +60,35 @@ export default function StudentPayment() {
   const [submission, setSubmission] = useState(null);
   const [verification, setVerification] = useState(null);
   const [view, setView] = useState(null);
+  const [isMobileDevice, setIsMobileDevice] = useState(() => {
+    if (typeof navigator !== "undefined" && typeof navigator.userAgentData?.mobile === "boolean") {
+      return navigator.userAgentData.mobile;
+    }
+    return typeof window !== "undefined"
+      && window.matchMedia("(max-width: 768px) and (pointer: coarse)").matches;
+  });
   const [payerName, setPayerName] = useState("");
   const [payerBank, setPayerBank] = useState("");
   const [transactionRef, setTransactionRef] = useState("");
   const [proofUrl, setProofUrl] = useState("");
   const [error, setError] = useState("");
+  const [loadError, setLoadError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [draftState, setDraftState] = useState("saved");
+  const [draftError, setDraftError] = useState("");
+  const draftTimer = useRef(null);
+  const draftQueue = useRef(Promise.resolve());
 
   useEffect(() => {
     return subscribePaymentSettings(setSettings);
   }, []);
 
   useEffect(() => {
-    if (!profile?.uid) return undefined;
+    if (!profile?.uid || !settings) return undefined;
     let active = true;
     (async () => {
       try {
-        const codes = await getPaymentQrcodes().catch(() => ({}));
+        const codes = await getPaymentQrcodes();
         if (!active) return;
         setQrCodes(codes);
         const enabledSlots = Object.keys(codes)
@@ -69,8 +96,18 @@ export default function StudentPayment() {
           .map((id) => Number(String(id).replace("qr-", "")));
         const existing = await getPaymentSubmission(profile.uid);
         if (!active) return;
-        if (existing && existing.qrSlot) {
+        if (existing && (existing.qrSlot || existing.submittedAt || settings.accepting === false)) {
           setSubmission(existing);
+          return;
+        }
+        if (!existing && settings.accepting === false) {
+          setSubmission({
+            uid: profile.uid,
+            name: profile.name || "",
+            email: profile.email || "",
+            qrSlot: 0,
+            status: "pending"
+          });
           return;
         }
         const next = existing
@@ -79,26 +116,86 @@ export default function StudentPayment() {
         if (active) setSubmission(next || existing || null);
       } catch (err) {
         console.error(err);
+        if (active) setLoadError("Could not load payment details. Refresh the page or contact the admin.");
       }
     })();
     return () => {
       active = false;
     };
-  }, [profile?.uid]);
+  }, [profile?.uid, settings?.accepting]);
+
+  useEffect(() => {
+    if (!submission) return;
+    setPayerName(submission.payerName || "");
+    setPayerBank(submission.payerBank || "");
+    setTransactionRef(submission.transactionRef || "");
+    setProofUrl(submission.proofUrl || "");
+  }, [submission?.uid]);
+
+  useEffect(() => {
+    if (!submission || !settings || !profile?.uid || submission.status === "submitted" || settings.accepting === false) {
+      return undefined;
+    }
+    let active = true;
+    setDraftState("saving");
+    setDraftError("");
+    draftTimer.current = window.setTimeout(() => {
+      const draft = { payerName, payerBank, transactionRef, proofUrl };
+      draftQueue.current = draftQueue.current
+        .catch(() => undefined)
+        .then(() => savePaymentDraft(profile.uid, draft));
+      draftQueue.current.then(
+        () => {
+          if (active) setDraftState("saved");
+        },
+        (saveError) => {
+          console.error("Payment draft could not be saved:", saveError);
+          if (active) {
+            setDraftState("error");
+            setDraftError("Your latest payment details could not be saved. Check your connection and try again.");
+          }
+        }
+      );
+    }, 500);
+    return () => {
+      active = false;
+      window.clearTimeout(draftTimer.current);
+    };
+  }, [submission, profile?.uid, settings, payerName, payerBank, transactionRef, proofUrl]);
 
   useEffect(() => {
     if (!profile?.uid) return undefined;
     return subscribePaymentVerification(profile.uid, setVerification);
   }, [profile?.uid]);
 
+  useEffect(() => {
+    const media = window.matchMedia("(max-width: 768px) and (pointer: coarse)");
+    const updateDevice = () => {
+      const mobile = typeof navigator.userAgentData?.mobile === "boolean"
+        ? navigator.userAgentData.mobile
+        : media.matches;
+      setIsMobileDevice(mobile);
+    };
+    media.addEventListener("change", updateDevice);
+    return () => media.removeEventListener("change", updateDevice);
+  }, []);
+
   function handleProofFile(event) {
     const file = event.target.files && event.target.files[0];
     event.target.value = "";
     if (!file) return;
     setError("");
+    if (!ACCEPTED_PROOF_TYPES.includes(file.type)) {
+      setError("Please upload a PNG, JPEG or WebP screenshot.");
+      return;
+    }
+    if (file.size > MAX_PROOF_BYTES) {
+      setError("Screenshot must be 5 MB or smaller.");
+      return;
+    }
     readProofImage(file)
       .then(setProofUrl)
-      .catch(() => setError("Could not read that image. Please try again (PNG or JPEG)."));
+      .catch((imageError) => setError(imageError.message || "Could not read that image. Please try again (PNG or JPEG)."));
   }
 
   async function handleSubmit(event) {
@@ -108,8 +205,16 @@ export default function StudentPayment() {
       setError("Please enter the name on the account you paid from.");
       return;
     }
+    if (payerName.trim().length > 120) {
+      setError("Account holder name must be 120 characters or fewer.");
+      return;
+    }
     if (!isNonEmpty(payerBank)) {
       setError("Please enter the bank name.");
+      return;
+    }
+    if (payerBank.trim().length > 120) {
+      setError("Bank or UPI app name must be 120 characters or fewer.");
       return;
     }
     if (!/^\d{4}$/.test(transactionRef.trim())) {
@@ -120,8 +225,10 @@ export default function StudentPayment() {
       setError("Please upload your payment screenshot.");
       return;
     }
+    window.clearTimeout(draftTimer.current);
     setBusy(true);
     try {
+      await draftQueue.current.catch(() => undefined);
       const updated = await submitPaymentDetails(profile.uid, {
         payerName,
         payerBank,
@@ -146,6 +253,9 @@ export default function StudentPayment() {
     setBusy(false);
   }
 
+  if (loadError) {
+    return <div className="notice notice-error">{loadError}</div>;
+  }
   if (qrCodes === null || settings === null || submission === null) {
     return <FullPageLoader label="Loading payment…" />;
   }
@@ -154,16 +264,16 @@ export default function StudentPayment() {
   const feeText = `₹${Number(organization.fee || 0).toLocaleString("en-IN")}`;
   const accepting = settings.accepting !== false;
   const upiId = myQr?.upiId || "";
-  const effectiveView = view || (upiId ? "pay" : "qr");
+  const effectiveView = view || (isMobileDevice && upiId ? "pay" : "qr");
   const upiHref = upiId
-    ? `upi://pay?pa=${encodeURIComponent(upiId)}&pn=${encodeURIComponent(organization.name)}&am=${organization.fee}&cu=INR&tn=${encodeURIComponent(`Internship fee - ${profile?.name || "student"}`)}`
+    ? `upi://pay?pa=${encodeURIComponent(upiId)}&pn=${encodeURIComponent(organization.name)}&am=${organization.fee}&cu=INR&tn=${encodeURIComponent(`VLSI course fee - ${profile?.name || "student"}`)}`
     : "";
 
   return (
     <div>
       <div className="page-head">
         <div>
-          <h1 className="page-title">Pay your internship fee</h1>
+          <h1 className="page-title">Pay your course fee</h1>
           <p className="page-sub">
             Pay {feeText} via UPI to the QR assigned to you, then submit your payment details with a
             screenshot for verification.
@@ -172,7 +282,9 @@ export default function StudentPayment() {
         {verification && <span className="badge badge-green">Payment verified</span>}
       </div>
 
+      <SignupStepper currentStep={3} />
       {error && <div className="notice notice-error">{error}</div>}
+      {draftError && <div className="notice notice-error">{draftError}</div>}
 
       {verification ? (
         <div className="card">
@@ -187,7 +299,7 @@ export default function StudentPayment() {
             hint={
               submission.status === "submitted"
                 ? "Your payment details are in and will be verified. You do not need to do anything else."
-                : "Please check back later. If you have already paid, please contact the admin."
+                : "Please check back later. If you have already paid, use the contact link in the footer."
             }
           />
         </div>
@@ -198,6 +310,11 @@ export default function StudentPayment() {
             <p className="hint">
               Amount {feeText} · <span className="badge badge-blue">QR-{submission.qrSlot}</span> is
               assigned to you
+            </p>
+            <p className="hint">
+              {isMobileDevice
+                ? "On mobile, Pay now opens your UPI app. You can also scan the QR."
+                : "On desktop, scan the QR code using a UPI app on your phone."}
             </p>
             {upiId ? (
               <a className="btn btn-primary pay-now-btn" href={upiHref}>
@@ -224,7 +341,7 @@ export default function StudentPayment() {
               ) : (
                 <EmptyState
                   title="No QR available right now"
-                  hint="Please check back later. If you have already paid, please contact the admin."
+                  hint="Please check back later. If you have already paid, use the contact link in the footer."
                 />
               )
             )}
@@ -245,10 +362,15 @@ export default function StudentPayment() {
                   <li>Transaction ID (last 4 digits): {submission.transactionRef}</li>
                   {submission.proofUrl && <li>Proof: screenshot uploaded</li>}
                 </ul>
-                <p className="hint">If you entered details incorrectly, please contact the admin.</p>
+                <p className="hint">If you entered details incorrectly, use the contact link in the footer.</p>
               </div>
             ) : (
               <form onSubmit={handleSubmit} noValidate>
+                {!draftError && (
+                  <p className="hint" role="status">
+                    {draftState === "saving" ? "Saving payment draft…" : "Payment draft saved."}
+                  </p>
+                )}
                 <div className="field">
                   <label htmlFor="pay-name">Account holder name (account you paid from)</label>
                   <input
@@ -256,6 +378,7 @@ export default function StudentPayment() {
                     className="input"
                     value={payerName}
                     onChange={(e) => setPayerName(e.target.value)}
+                    maxLength={120}
                     placeholder="e.g. Ramesh Kumar"
                   />
                 </div>
@@ -266,6 +389,7 @@ export default function StudentPayment() {
                     className="input"
                     value={payerBank}
                     onChange={(e) => setPayerBank(e.target.value)}
+                    maxLength={120}
                     placeholder="e.g. HDFC Bank"
                   />
                 </div>
@@ -295,7 +419,7 @@ export default function StudentPayment() {
                   ) : (
                     <label className="pay-qr-file">
                       <span>Choose screenshot</span>
-                      <input id="pay-proof" type="file" accept="image/*" onChange={handleProofFile} />
+                      <input id="pay-proof" type="file" accept="image/png,image/jpeg,image/webp" onChange={handleProofFile} />
                     </label>
                   )}
                   <p className="hint">

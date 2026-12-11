@@ -5,40 +5,31 @@ import { demoReset } from "../data/demo";
 import { organization } from "../config/organization";
 import { initials } from "../utils/format";
 import ThemeToggle from "../components/ThemeToggle";
-import NotificationsBell from "./NotificationsBell";
 import { usePaymentVerified } from "./PaymentGate";
 
 const NAV = {
   student: [
     { to: "/student", label: "Dashboard", end: true },
-    { to: "/student/classes", label: "My Classes" },
-    { to: "/student/forums", label: "Forum" },
-    { to: "/student/offer-letter", label: "Offer Letter" },
+    { to: "/student/assignments", label: "Assignments" },
+    { to: "/student/projects", label: "Projects" },
     { to: "/student/certificate", label: "Certificate" },
-    { to: "/student/payment", label: "Payment" },
-    { to: "/student/messages", label: "Messages" },
-    { to: "/student/profile", label: "Profile" }
+    { to: "/student/profile", label: "Profile" },
+    { to: "/student/payment", label: "Payment" }
   ],
+  studentPayment: [{ to: "/student/payment", label: "Payment" }],
   mentor: [
     { to: "/mentor", label: "Dashboard", end: true },
-    { to: "/mentor/students", label: "Students" },
-    { to: "/mentor/classes", label: "Classes" },
-    { to: "/mentor/schedule", label: "Schedule Class" },
-    { to: "/mentor/forums", label: "Forum" },
-    { to: "/mentor/messages", label: "Messages" }
+    { to: "/mentor/assignments", label: "Assignments & grading" },
+    { to: "/mentor/students", label: "Learners" }
   ],
   admin: [
     { to: "/admin", label: "Dashboard", end: true },
     { to: "/admin/students", label: "Students" },
     { to: "/admin/mentors", label: "Mentors" },
     { to: "/admin/users", label: "All Users" },
-    { to: "/admin/payment", label: "Payment" },
-    { to: "/admin/forums", label: "Forum" },
-    { to: "/admin/messages", label: "Messages" }
+    { to: "/admin/payment", label: "Payments" }
   ]
 };
-
-const STUDENT_LINKS_BEFORE_PAYMENT = ["/student", "/student/profile", "/student/payment"];
 
 function roleLabel(role) {
   if (role === "mentor") return "Mentor";
@@ -46,17 +37,24 @@ function roleLabel(role) {
   return "Student";
 }
 
+function UserAvatar({ photoURL, name }) {
+  return (
+    <span className="avatar">
+      {photoURL ? <img src={photoURL} alt="" /> : initials(name)}
+    </span>
+  );
+}
+
 export default function Layout() {
   const { user, profile, signOut, isDemoMode } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
+  const paymentVerified = usePaymentVerified();
   const [menuOpen, setMenuOpen] = useState(false);
   const role = profile?.role;
-  const paymentVerified = usePaymentVerified();
-  let links = NAV[role] || NAV.student;
-  if (role === "student" && paymentVerified !== true) {
-    links = links.filter((link) => STUDENT_LINKS_BEFORE_PAYMENT.includes(link.to));
-  }
+  const links = role === "student" && paymentVerified !== true
+    ? NAV.studentPayment
+    : NAV[role] || NAV.student;
 
   useEffect(() => {
     setMenuOpen(false);
@@ -87,7 +85,7 @@ export default function Layout() {
       <header className="topbar">
         <div className="topbar-inner">
           <div className="brand">
-            <span className="brand-mark">IP</span>
+            <span className="brand-mark">VC</span>
             <span className="brand-name">{organization.shortName}</span>
           </div>
           <nav className="topnav" aria-label="Primary navigation">
@@ -114,12 +112,13 @@ export default function Layout() {
             <span />
           </button>
           <div className="topbar-user">
-            <span className="avatar">{initials(profile?.name || user?.name)}</span>
+          <UserAvatar photoURL={profile?.photoURL || user?.photoURL} name={profile?.name || user?.name} />
             <div className="topbar-user-meta">
-              <span className="topbar-user-name">{profile?.name || user?.name}</span>
+            <span className="topbar-user-name">
+              {[profile?.title, profile?.name || user?.name].filter(Boolean).join(" ")}
+            </span>
               <span className="role-badge">{roleLabel(role)}</span>
             </div>
-            <NotificationsBell />
             <ThemeToggle />
             <button type="button" className="btn btn-ghost btn-sm signout-btn" onClick={handleSignOut}>
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -141,9 +140,9 @@ export default function Layout() {
             />
             <nav className="mobile-nav" aria-label="Mobile navigation">
               <div className="mobile-nav-user">
-                <span className="avatar">{initials(profile?.name || user?.name)}</span>
+                <UserAvatar photoURL={profile?.photoURL || user?.photoURL} name={profile?.name || user?.name} />
                 <div>
-                  <strong>{profile?.name || user?.name}</strong>
+                  <strong>{[profile?.title, profile?.name || user?.name].filter(Boolean).join(" ")}</strong>
                   <span className="role-badge">{roleLabel(role)}</span>
                 </div>
               </div>
@@ -169,8 +168,11 @@ export default function Layout() {
         <Outlet />
       </main>
       <footer className="page-footer">
-        <span>{organization.name} · Internship Portal</span>
-        <span>{new Date().getFullYear()}</span>
+        <div className="page-footer-inner">
+          <span>{organization.name} · {organization.shortName}</span>
+          <span>Contact admin: <a href={`mailto:${organization.email}`}>{organization.email}</a></span>
+          <span>{new Date().getFullYear()}</span>
+        </div>
       </footer>
     </div>
   );

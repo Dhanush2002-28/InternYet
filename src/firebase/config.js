@@ -20,11 +20,18 @@ function looksConfigured(config) {
 
 export const isFirebaseConfigured = looksConfigured(firebaseConfig);
 
-if (!isFirebaseConfigured && Object.values(firebaseConfig).some((value) => value.length > 0)) {
-  console.warn(
-    "[Internship Portal] Firebase env vars are present but incomplete or invalid. " +
-      "Falling back to offline demo mode. Fill all VITE_FIREBASE_* values in .env (see .env.example) to go live."
-  );
+if (!isFirebaseConfigured) {
+  if (env.PROD) {
+    throw new Error(
+      "Firebase configuration is missing. Refusing to run in demo mode in production."
+    );
+  }
+  if (Object.values(firebaseConfig).some((value) => value.length > 0)) {
+    console.warn(
+      "[VLSI Course Portal] Firebase env vars are present but incomplete or invalid. " +
+        "Falling back to offline demo mode for local development."
+    );
+  }
 }
 
 export default firebaseConfig;

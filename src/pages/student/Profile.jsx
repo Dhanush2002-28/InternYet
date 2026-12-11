@@ -1,86 +1,137 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useAuth } from "../../context/AuthContext";
 import { saveProfile } from "../../data/store";
-import { isNonEmpty, isValidEmail } from "../../utils/validators";
+import { validateStudentProfile } from "../../utils/validators";
+import { compressProfileImage } from "../../utils/profileImage";
+import StudentProfileFields from "../../components/StudentProfileFields";
 
-const DEGREE_OPTIONS = [
-  "B.Tech", "B.E", "B.Sc", "M.Sc", "M.Tech", "MCA", "BCA", "BBA", "MBA", "MBA (Analytics)", "Other"
-];
+function makeProfileForm(profile, user) {
+  return {
+    title: profile?.title || "",
+    name: profile?.name || user?.name || "",
+    phone: profile?.phone || user?.phone || "",
+    email: String(profile?.email || user?.email || "").trim().toLowerCase(),
+    photoURL: profile?.photoURL || user?.photoURL || "",
+    dob: profile?.dob || "",
+    address: profile?.address || "",
+    degree: profile?.degree || "",
+    degreeOther: profile?.degreeOther || "",
+    branch: profile?.branch || "",
+    university: profile?.university || "",
+    graduationYear: profile?.graduationYear ? String(profile.graduationYear) : "",
+    scoreType: profile?.scoreType || "",
+    score: profile?.score || "",
+    previousDegree: profile?.previousDegree || "",
+    previousDegreeOther: profile?.previousDegreeOther || "",
+    previousBranch: profile?.previousBranch || "",
+    previousUniversity: profile?.previousUniversity || "",
+    previousGraduationYear: profile?.previousGraduationYear ? String(profile.previousGraduationYear) : "",
+    previousScoreType: profile?.previousScoreType || "",
+    previousScore: profile?.previousScore || ""
+  };
+}
+
+function profilePatch(form) {
+  return {
+    title: form.title,
+    name: form.name.trim(),
+    email: form.email.trim().toLowerCase(),
+    phone: form.phone.trim(),
+    photoURL: form.photoURL || null,
+    dob: form.dob,
+    address: form.address.trim(),
+    degree: form.degree,
+    degreeOther: form.degreeOther.trim(),
+    branch: form.branch.trim(),
+    university: form.university.trim(),
+    graduationYear: Number(form.graduationYear),
+    scoreType: form.scoreType,
+    score: Number(form.score),
+    previousDegree: form.previousDegree,
+    previousDegreeOther: form.previousDegreeOther.trim(),
+    previousBranch: form.previousBranch.trim(),
+    previousUniversity: form.previousUniversity.trim(),
+    previousGraduationYear: form.previousGraduationYear ? Number(form.previousGraduationYear) : "",
+    previousScoreType: form.previousScoreType,
+    previousScore: form.previousScore ? Number(form.previousScore) : ""
+  };
+}
 
 export default function StudentProfile() {
   const { user, profile, refreshProfile } = useAuth();
   const [form, setForm] = useState(null);
+  const [savedPhotoURL, setSavedPhotoURL] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
 
-  if (profile && !form) {
-    setForm({
-      name: profile.name || "",
-      phone: profile.phone || "",
-      email: profile.email || "",
-      dob: profile.dob || "",
-      address: profile.address || "",
-      degree: profile.degree || "",
-      branch: profile.branch || "",
-      university: profile.university || "",
-      graduationYear: profile.graduationYear || "",
-      skills: profile.skills || ""
-    });
-  }
-  if (!form) return null;
+  useEffect(() => {
+    if (profile && !form) {
+      const initialForm = makeProfileForm(profile, user);
+      setForm(initialForm);
+      setSavedPhotoURL(initialForm.photoURL);
+    }
+  }, [profile, user, form]);
+
+  if (!profile || !form) return null;
+  const locked = Boolean(profile.registrationSubmittedAt || profile.offerLetter);
 
   function update(field, value) {
-    setForm((prev) => ({ ...prev, [field]: value }));
+    setForm((previous) => ({ ...previous, [field]: value }));
+  }
+
+  async function handlePhotoChange(event) {
+    const file = event.target.files && event.target.files[0];
+    event.target.value = "";
+    if (!file) return;
+    setError("");
+    try {
+      update("photoURL", await compressProfileImage(file));
+    } catch (imageError) {
+      setError(imageError.message);
+    }
   }
 
   async function handleSubmit(event) {
     event.preventDefault();
     setError("");
     setNotice("");
-    if (!isNonEmpty(form.name) || form.name.trim().length < 3) {
-      setError("Please enter your full name.");
-      return;
-    }
-    if (!isNonEmpty(form.phone) || form.phone.trim().length < 8) {
-      setError("Please enter a valid phone number.");
-      return;
-    }
-    if (!isValidEmail(form.email)) {
-      setError("Please enter a valid email address.");
-      return;
-    }
-    if (!isNonEmpty(form.university)) {
-      setError("Please enter your university or college.");
+    if (locked) return;
+    const validationError = validateStudentProfile(form);
+    if (validationError) {
+      setError(validationError);
       return;
     }
     setBusy(true);
     try {
-      await saveProfile(user.uid, {
-        name: form.name.trim(),
-        email: form.email.trim(),
-        phone: form.phone.trim(),
-        dob: form.dob,
-        address: form.address.trim(),
-        degree: form.degree,
-        branch: form.branch.trim(),
-        university: form.university.trim(),
-        graduationYear: form.graduationYear,
-        skills: form.skills.trim()
-      });
+      await saveProfile(user.uid, profilePatch(form));
       await refreshProfile();
-      setNotice("Profile saved. Your offer letter always reflects these details.");
+      setSavedPhotoURL(form.photoURL);
+      setNotice("Profile saved.");
     } catch (err) {
       console.error(err);
-      setError("Could not save your profile. Please try again.");
+      setError("Could not save your profile. Please try again or use the contact link in the footer.");
+    } finally {
+      setBusy(false);
     }
-    setBusy(false);
   }
 
-  const yearOptions = [];
-  const currentYear = new Date().getFullYear();
-  for (let year = currentYear - 2; year <= currentYear + 3; year += 1) {
-    yearOptions.push(String(year));
+  async function handleSavePhoto() {
+    if (form.photoURL === savedPhotoURL) return;
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      await saveProfile(user.uid, { photoURL: form.photoURL || null });
+      await refreshProfile();
+      setSavedPhotoURL(form.photoURL);
+      setNotice("Profile picture updated.");
+    } catch (err) {
+      console.error(err);
+      setError("Could not update your picture. Please try again.");
+    } finally {
+      setBusy(false);
+    }
   }
 
   return (
@@ -88,108 +139,41 @@ export default function StudentProfile() {
       <div className="page-head">
         <div>
           <h1 className="page-title">My profile</h1>
-          <p className="page-sub">
-            Your details are used on your offer letter and internship certificate.
-          </p>
+          <p className="page-sub">Your details appear on course documents and your certificate.</p>
         </div>
       </div>
 
       <div className="card form-card">
+        {locked && (
+          <div className="notice notice-amber">
+            Registration details are locked after submission. Use the contact link in the footer
+            for corrections. You can still update your profile picture.
+          </div>
+        )}
         {error && <div className="notice notice-error">{error}</div>}
         {notice && <div className="notice notice-success">{notice}</div>}
         <form onSubmit={handleSubmit} noValidate>
-          <h3 className="form-section">Personal</h3>
-          <div className="form-grid">
-            <div className="field">
-              <label htmlFor="sp-name">Full name</label>
-              <input
-                id="sp-name" className="input" type="text"
-                value={form.name} onChange={(e) => update("name", e.target.value)} required
-              />
-            </div>
-            <div className="field">
-              <label htmlFor="sp-phone">Phone</label>
-              <input
-                id="sp-phone" className="input" type="tel"
-                value={form.phone} onChange={(e) => update("phone", e.target.value)} required
-              />
-            </div>
-            <div className="field">
-              <label htmlFor="sp-email">Email</label>
-              <input
-                id="sp-email" className="input" type="email"
-                value={form.email} onChange={(e) => update("email", e.target.value)} required
-              />
-            </div>
-            <div className="field">
-              <label htmlFor="sp-dob">Date of birth</label>
-              <input
-                id="sp-dob" className="input" type="date"
-                value={form.dob} onChange={(e) => update("dob", e.target.value)}
-              />
-            </div>
-          </div>
-          <div className="field">
-            <label htmlFor="sp-address">Address</label>
-            <input
-              id="sp-address" className="input" type="text"
-              value={form.address} onChange={(e) => update("address", e.target.value)}
-            />
-          </div>
-
-          <h3 className="form-section">Academic</h3>
-          <div className="form-grid">
-            <div className="field">
-              <label htmlFor="sp-degree">Degree</label>
-              <select
-                id="sp-degree" className="input"
-                value={form.degree} onChange={(e) => update("degree", e.target.value)}
-              >
-                <option value="">Select degree…</option>
-                {DEGREE_OPTIONS.map((option) => (
-                  <option key={option} value={option}>{option}</option>
-                ))}
-              </select>
-            </div>
-            <div className="field">
-              <label htmlFor="sp-branch">Branch / Specialization</label>
-              <input
-                id="sp-branch" className="input" type="text"
-                value={form.branch} onChange={(e) => update("branch", e.target.value)}
-              />
-            </div>
-            <div className="field">
-              <label htmlFor="sp-university">University / College</label>
-              <input
-                id="sp-university" className="input" type="text"
-                value={form.university} onChange={(e) => update("university", e.target.value)} required
-              />
-            </div>
-            <div className="field">
-              <label htmlFor="sp-year">Graduation year</label>
-              <select
-                id="sp-year" className="input"
-                value={form.graduationYear} onChange={(e) => update("graduationYear", e.target.value)}
-              >
-                <option value="">Select year…</option>
-                {yearOptions.map((option) => (
-                  <option key={option} value={option}>{option}</option>
-                ))}
-              </select>
-            </div>
-          </div>
-          <div className="field">
-            <label htmlFor="sp-skills">Skills (comma separated)</label>
-            <input
-              id="sp-skills" className="input" type="text"
-              placeholder="e.g. JavaScript, Python, Excel"
-              value={form.skills} onChange={(e) => update("skills", e.target.value)}
-            />
-          </div>
-
-          <button className="btn btn-primary" type="submit" disabled={busy}>
-            {busy ? "Saving…" : "Save profile"}
-          </button>
+          <StudentProfileFields
+            form={form}
+            onChange={update}
+            onPhotoChange={handlePhotoChange}
+            idPrefix="student-profile"
+            locked={locked}
+          />
+          {locked ? (
+            <button
+              className="btn btn-primary"
+              type="button"
+              onClick={handleSavePhoto}
+              disabled={busy || form.photoURL === savedPhotoURL}
+            >
+              {busy ? "Saving…" : "Save profile picture"}
+            </button>
+          ) : (
+            <button className="btn btn-primary" type="submit" disabled={busy}>
+              {busy ? "Saving…" : "Save profile"}
+            </button>
+          )}
         </form>
       </div>
     </div>

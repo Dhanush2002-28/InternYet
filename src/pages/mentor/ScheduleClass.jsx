@@ -79,7 +79,7 @@ export default function MentorScheduleClass() {
               <label htmlFor="sc-title">Class title</label>
               <input
                 id="sc-title" className="input" type="text"
-                placeholder="e.g. React Fundamentals — Week 2"
+                placeholder="e.g. Verilog HDL Fundamentals — Week 2"
                 value={form.title} onChange={(e) => update("title", e.target.value)} required
               />
             </div>

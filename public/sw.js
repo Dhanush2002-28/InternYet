@@ -1,4 +1,4 @@
-/* Internship Portal service worker.
+/* VLSI Course Portal service worker.
    Caches the app shell and same-origin static assets so the portal can open
    full-screen and offline like a native app. Cross-origin requests (Firebase)
    are never intercepted - they always go to the network. */

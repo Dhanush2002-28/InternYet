@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useAuth } from "../../context/AuthContext";
 import { getUsersByRole, issueCertificateForStudent, reopenInternship, sendNotification } from "../../data/store";
-import { sendCertificateEmail } from "../../services/emailService";
 import EmptyState from "../../components/EmptyState";
 import { FullPageLoader } from "../../components/FullPageLoader";
 import {
@@ -58,7 +57,7 @@ export default function MentorStudents() {
   async function handleComplete() {
     if (
       !window.confirm(
-        `Mark ${selected.name}'s internship as completed and issue their certificate?`
+        `Mark ${selected.name}'s course as completed and issue their certificate?`
       )
     ) {
       return;
@@ -68,7 +67,7 @@ export default function MentorStudents() {
     setNotice("");
     try {
       const now = new Date().toISOString();
-      const issuerName = me?.name || "Program Mentor";
+      const issuerName = me?.name || "Course Instructor";
       const certificate = await issueCertificateForStudent(selected.uid, {
         studentName: selected.name,
         program: organization.program,
@@ -78,25 +77,13 @@ export default function MentorStudents() {
       const number = certificate.number;
       await sendNotification(selected.uid, {
         type: "certificate",
-        title: "Your internship certificate is ready",
+        title: "Your course certificate is ready",
         text: "Certificate " + number + " has been issued.",
         ref: { kind: "certificate" }
       }).catch(() => {});
       const fresh = await getUsersByRole("student");
       setStudents(fresh);
       setNotice(`Certificate issued to ${selected.name}. They can now download it.`);
-      sendCertificateEmail(selected, { number, issuedAt: now, issuerName }, now)
-        .then((result) => {
-          if (result?.skipped) {
-            setNotice(`Certificate issued to ${selected.name}. (Emails are not configured yet, so nothing was sent.)`);
-          } else {
-            setNotice(`Certificate issued to ${selected.name} and emailed to ${selected.email}.`);
-          }
-        })
-        .catch((err) => {
-          console.error(err);
-          setNotice(`Certificate issued to ${selected.name}. The certificate email could not be sent.`);
-        });
     } catch (err) {
       console.error(err);
       setError("Could not update the student record. Please try again.");
@@ -107,7 +94,7 @@ export default function MentorStudents() {
   async function handleReopen() {
     if (
       !window.confirm(
-        `Re-open ${selected.name}'s internship? Their certificate will be revoked.`
+        `Re-open ${selected.name}'s course? Their certificate will be revoked.`
       )
     ) {
       return;
@@ -120,7 +107,7 @@ export default function MentorStudents() {
       await reopenInternship(selected.uid, oldCertNumber);
       const fresh = await getUsersByRole("student");
       setStudents(fresh);
-      setNotice(`Internship re-opened for ${selected.name}.`);
+      setNotice(`Course progress re-opened for ${selected.name}.`);
     } catch (err) {
       console.error(err);
       setError("Could not update the student record. Please try again.");
@@ -135,8 +122,8 @@ export default function MentorStudents() {
     <div>
       <div className="page-head">
         <div>
-          <h1 className="page-title">Students</h1>
-          <p className="page-sub">{students.length} registered students</p>
+          <h1 className="page-title">Learners</h1>
+          <p className="page-sub">{students.length} course learners</p>
         </div>
         <input
           className="input search"
@@ -153,14 +140,14 @@ export default function MentorStudents() {
       <div className="directory-layout">
         <div className="card table-card">
           {filtered.length === 0 ? (
-            <EmptyState title="No students found" hint="Try a different search term." />
+            <EmptyState title="No learners found" hint="Try a different search term." />
           ) : (
             <table className="table">
               <thead>
                 <tr>
-                  <th>Student</th>
+                  <th>Learner</th>
                   <th>University</th>
-                  <th>Offer letter</th>
+                  <th>Registration submitted</th>
                   <th>Status</th>
                 </tr>
               </thead>
@@ -173,7 +160,9 @@ export default function MentorStudents() {
                   >
                     <td>
                       <div className="cell-name">
-                        <span className="avatar sm">{initials(student.name)}</span>
+                        <span className="avatar sm">
+                          {student.photoURL ? <img src={student.photoURL} alt="" /> : initials(student.name)}
+                        </span>
                         <div>
                           <div>{student.name}</div>
                           <div className="cell-sub">{student.email}</div>
@@ -181,7 +170,7 @@ export default function MentorStudents() {
                       </div>
                     </td>
                     <td>{student.university || "—"}</td>
-                    <td className="mono">{student.offerLetter?.number || "—"}</td>
+                    <td>{formatDate(student.registrationSubmittedAt || student.offerLetter?.issuedAt)}</td>
                     <td>
                       <span
                         className={`badge badge-${internshipStatusTone(student.internship?.status)}`}
@@ -205,7 +194,9 @@ export default function MentorStudents() {
           ) : (
             <div>
               <div className="detail-head">
-                <span className="avatar lg">{initials(selected.name)}</span>
+                <span className="avatar lg">
+                  {selected.photoURL ? <img src={selected.photoURL} alt="" /> : initials(selected.name)}
+                </span>
                 <div>
                   <h3>{selected.name}</h3>
                   <p className="hint">{selected.email}</p>
@@ -237,16 +228,8 @@ export default function MentorStudents() {
                   <dd>{selected.address || "—"}</dd>
                 </div>
                 <div>
-                  <dt>Skills</dt>
-                  <dd>{selected.skills || "—"}</dd>
-                </div>
-                <div>
-                  <dt>Offer letter</dt>
-                  <dd>
-                    {selected.offerLetter
-                      ? `${selected.offerLetter.number} · issued ${formatDate(selected.offerLetter.issuedAt)}`
-                      : "—"}
-                  </dd>
+                  <dt>Registration submitted</dt>
+                  <dd>{formatDate(selected.registrationSubmittedAt || selected.offerLetter?.issuedAt)}</dd>
                 </div>
                 <div>
                   <dt>Registered on</dt>
@@ -265,7 +248,7 @@ export default function MentorStudents() {
                       onClick={handleReopen}
                       disabled={busy}
                     >
-                      Re-open internship
+                      Re-open course progress
                     </button>
                   </>
                 ) : (
@@ -275,7 +258,7 @@ export default function MentorStudents() {
                     onClick={handleComplete}
                     disabled={busy}
                   >
-                    {busy ? "Working…" : "Mark completed & issue certificate"}
+                    {busy ? "Working…" : "Complete course & issue certificate"}
                   </button>
                 )}
               </div>

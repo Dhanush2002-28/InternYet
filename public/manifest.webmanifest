@@ -1,7 +1,7 @@
 {
-  "name": "Internship Portal",
-  "short_name": "Internship",
-  "description": "End-to-end internship portal: registration, automated offer letters, live Google Meet classes, profiles and certificates.",
+  "name": "VLSI Course Portal",
+  "short_name": "VLSI Course",
+  "description": "VLSI course portal for learner registration, live classes, course progress and completion certificates.",
   "id": "/",
   "start_url": "/",
   "scope": "/",

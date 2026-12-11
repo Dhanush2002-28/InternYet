@@ -8,95 +8,79 @@ import EmptyState from "../../components/EmptyState";
 
 export default function StudentCertificate() {
   const { profile } = useAuth();
-  const [busy, setBusy] = useState(false);
+  const [busyDocument, setBusyDocument] = useState("");
   const [error, setError] = useState("");
 
   if (!profile) return null;
-  const internship = profile.internship || {};
-  const cert = internship.certificate;
+  const cert = profile.internship?.certificate;
 
-  function handleDownload() {
-    setBusy(true);
+  function handleDownload(kind) {
+    setBusyDocument(kind);
     setError("");
     try {
-      const doc = generateCertificatePdf(profile);
+      const document = generateCertificatePdf(profile);
       const safeName = String(profile.name || "student").replace(/\s+/g, "-");
-      doc.save(`Internship-Certificate-${safeName}.pdf`);
-    } catch (err) {
-      console.error(err);
+      document.save(`VLSI-Course-Certificate-${safeName}.pdf`);
+    } catch (downloadError) {
+      console.error(downloadError);
       setError("Could not generate the PDF. Please try again.");
+    } finally {
+      setBusyDocument("");
     }
-    setBusy(false);
-  }
-
-  if (!cert) {
-    return (
-      <div>
-        <div className="page-head">
-          <div>
-            <h1 className="page-title">Internship certificate</h1>
-            <p className="page-sub">Issued automatically once your internship is complete.</p>
-          </div>
-        </div>
-        <div className="card">
-          <EmptyState
-            title="Your certificate is not issued yet"
-            hint={`Your mentor will mark your internship as completed on the mentor dashboard. ${organization.program} · ${organization.duration}.`}
-          />
-          <div className="card-actions">
-            <Link className="btn btn-ghost btn-sm" to="/student/classes">
-              View my classes
-            </Link>
-          </div>
-        </div>
-      </div>
-    );
   }
 
   return (
     <div>
       <div className="page-head">
         <div>
-          <h1 className="page-title">My internship certificate</h1>
-          <p className="page-sub">Congratulations — your internship has been completed.</p>
+          <h1 className="page-title">Certificate &amp; NDA</h1>
+          <p className="page-sub">Your course documents and signing information.</p>
         </div>
-        <button type="button" className="btn btn-primary" onClick={handleDownload} disabled={busy}>
-          {busy ? "Generating…" : "Download PDF"}
-        </button>
       </div>
 
       {error && <div className="notice notice-error">{error}</div>}
 
-      <div className="card">
-        <h3 className="card-title">Certificate details</h3>
-        <dl className="detail-list">
-          <div>
-            <dt>Certificate ID</dt>
-            <dd className="mono">{cert.number}</dd>
-          </div>
-          <div>
-            <dt>Issued on</dt>
-            <dd>{formatDate(cert.issuedAt)}</dd>
-          </div>
-          <div>
-            <dt>Program completed</dt>
-            <dd>{organization.program}</dd>
-          </div>
-          <div>
-            <dt>Duration</dt>
-            <dd>{organization.duration}</dd>
-          </div>
-          <div>
-            <dt>Issued by</dt>
-            <dd>{cert.issuerName || organization.name}</dd>
-          </div>
-        </dl>
-        <div className="notice notice-success">
-          Share this certificate PDF for internships, resumes and applications.
+      <div className="grid grid-2">
+        <div className="card">
+          <h3 className="card-title">Non-disclosure agreement</h3>
+          <p>
+            The approved NDA document and signing workflow have not been added yet. The admin will
+            publish the document here once its terms and signing provider are confirmed.
+          </p>
+          <p className="hint">
+            Use the contact link in the footer for the current status. Do not sign an unofficial copy.
+          </p>
         </div>
-        <div className="notice">
-          Anyone can verify this certificate online — share the ID <span className="mono">{cert.number}</span> or use the
-          <Link to={`/verify?c=${encodeURIComponent(cert.number)}`}> verify link</Link>.
+
+        <div className="card">
+          <h3 className="card-title">Course completion certificate</h3>
+          {cert ? (
+            <>
+              <dl className="detail-list">
+                <div><dt>Certificate ID</dt><dd className="mono">{cert.number}</dd></div>
+                <div><dt>Issued on</dt><dd>{formatDate(cert.issuedAt)}</dd></div>
+                <div><dt>Course completed</dt><dd>{organization.program}</dd></div>
+                <div><dt>Issued by</dt><dd>{cert.issuerName || organization.name}</dd></div>
+              </dl>
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() => handleDownload("certificate")}
+                disabled={Boolean(busyDocument)}
+              >
+                {busyDocument === "certificate" ? "Generating…" : "Download certificate"}
+              </button>
+              <p className="hint">
+                Verify this certificate using the ID above or{" "}
+                <Link to={`/verify?c=${encodeURIComponent(cert.number)}`}>open its verification page</Link>.
+              </p>
+            </>
+          ) : (
+            <EmptyState
+              title="Your certificate is not issued yet"
+              hint={`Your instructor will confirm course completion. ${organization.program} · ${organization.duration}.`}
+            />
+          )}
         </div>
       </div>
     </div>

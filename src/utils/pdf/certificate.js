@@ -7,12 +7,12 @@ export function generateCertificatePdf(student) {
   const W = doc.internal.pageSize.getWidth();
   const H = doc.internal.pageSize.getHeight();
 
-  doc.setDrawColor(26, 86, 219);
+  doc.setDrawColor(8, 126, 120);
   doc.setLineWidth(2);
   doc.rect(28, 28, W - 56, H - 56);
   doc.setLineWidth(0.75);
   doc.rect(38, 38, W - 76, H - 76);
-  doc.setFillColor(26, 86, 219);
+  doc.setFillColor(8, 126, 120);
   [
     [28, 28],
     [W - 28, 28],
@@ -45,8 +45,8 @@ export function generateCertificatePdf(student) {
 
   doc.setFont("helvetica", "italic");
   doc.setFontSize(26);
-  doc.setTextColor(26, 86, 219);
-  doc.text(student.name || "Student", cx, y, { align: "center" });
+  doc.setTextColor(8, 126, 120);
+  doc.text([student.title, student.name].filter(Boolean).join(" ") || "Student", cx, y, { align: "center" });
   doc.setDrawColor(214, 219, 226);
   doc.setLineWidth(0.75);
   doc.line(cx - 170, y + 10, cx + 170, y + 10);
@@ -99,10 +99,10 @@ export function generateCertificatePdf(student) {
   doc.line(cx + 55, sigY, cx + 190, sigY);
   doc.setFontSize(10);
   doc.setTextColor(96, 104, 116);
-  doc.text(student.internship?.certificate?.issuerName || "Program Mentor", cx - 122, sigY + 16, {
+  doc.text(student.internship?.certificate?.issuerName || "Course Instructor", cx - 122, sigY + 16, {
     align: "center"
   });
-  doc.text("Program Mentor", cx - 122, sigY + 30, { align: "center" });
+  doc.text("Course Instructor", cx - 122, sigY + 30, { align: "center" });
   doc.text(organization.signatoryName, cx + 122, sigY + 16, { align: "center" });
   doc.text(`${organization.signatoryTitle}, ${organization.name}`, cx + 122, sigY + 30, {
     align: "center"

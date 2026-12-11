@@ -2,28 +2,24 @@ import { BrowserRouter, Route, Routes } from "react-router-dom";
 import { AuthProvider } from "./context/AuthContext";
 import Layout from "./components/Layout";
 import ProtectedRoute from "./components/ProtectedRoute";
-import PaymentGate from "./components/PaymentGate";
 import Landing from "./pages/Landing";
 import Login from "./pages/Login";
 import Register from "./pages/Register";
+import PasswordSetup from "./pages/PasswordSetup";
 import Verify from "./pages/Verify";
 import CompleteProfile from "./pages/CompleteProfile";
-import PasswordSetup from "./pages/PasswordSetup";
 import NotFound from "./pages/NotFound";
 import Forbidden from "./pages/Forbidden";
 import StudentDashboard from "./pages/student/Dashboard";
 import StudentProfile from "./pages/student/Profile";
-import StudentOfferLetter from "./pages/student/OfferLetter";
 import StudentCertificate from "./pages/student/Certificate";
-import StudentClasses from "./pages/student/Classes";
-import StudentForum from "./pages/student/Forum";
-import StudentForumPost from "./pages/student/ForumPost";
 import StudentPayment from "./pages/student/Payment";
-import Messages from "./pages/modules/Messages";
+import StudentAssignments from "./pages/student/Assignments";
+import StudentProjects from "./pages/student/Projects";
+import { StudentStageGate } from "./components/PaymentGate";
 import MentorDashboard from "./pages/mentor/Dashboard";
+import MentorAssignments from "./pages/mentor/Assignments";
 import MentorStudents from "./pages/mentor/Students";
-import MentorScheduleClass from "./pages/mentor/ScheduleClass";
-import MentorClasses from "./pages/mentor/Classes";
 import AdminDashboard from "./pages/admin/Dashboard";
 import AdminStudents from "./pages/admin/Students";
 import AdminMentors from "./pages/admin/Mentors";
@@ -39,12 +35,13 @@ export default function App() {
       }}
     >
       <AuthProvider>
+        <div className="app-root">
         <Routes>
           <Route path="/" element={<Landing />} />
           <Route path="/login" element={<Login />} />
           <Route path="/register" element={<Register />} />
-          <Route path="/verify" element={<Verify />} />
           <Route path="/setup-password" element={<PasswordSetup />} />
+          <Route path="/verify" element={<Verify />} />
           <Route
             path="/complete-profile"
             element={
@@ -57,19 +54,18 @@ export default function App() {
             path="/student"
             element={
               <ProtectedRoute roles={["student"]}>
-                <Layout />
+                <StudentStageGate />
               </ProtectedRoute>
             }
           >
-            <Route index element={<StudentDashboard />} />
-            <Route path="profile" element={<StudentProfile />} />
-            <Route path="offer-letter" element={<PaymentGate><StudentOfferLetter /></PaymentGate>} />
-            <Route path="certificate" element={<PaymentGate><StudentCertificate /></PaymentGate>} />
-            <Route path="payment" element={<StudentPayment />} />
-            <Route path="classes" element={<PaymentGate><StudentClasses /></PaymentGate>} />
-            <Route path="forums" element={<PaymentGate><StudentForum /></PaymentGate>} />
-            <Route path="forums/:postId" element={<PaymentGate><StudentForumPost /></PaymentGate>} />
-            <Route path="messages" element={<PaymentGate><Messages role="student" /></PaymentGate>} />
+            <Route element={<Layout />}>
+              <Route index element={<StudentDashboard />} />
+              <Route path="profile" element={<StudentProfile />} />
+              <Route path="certificate" element={<StudentCertificate />} />
+              <Route path="assignments" element={<StudentAssignments />} />
+              <Route path="projects" element={<StudentProjects />} />
+              <Route path="payment" element={<StudentPayment />} />
+            </Route>
           </Route>
           <Route
             path="/mentor"
@@ -80,12 +76,8 @@ export default function App() {
             }
           >
             <Route index element={<MentorDashboard />} />
+            <Route path="assignments" element={<MentorAssignments />} />
             <Route path="students" element={<MentorStudents />} />
-            <Route path="schedule" element={<MentorScheduleClass />} />
-            <Route path="classes" element={<MentorClasses />} />
-            <Route path="messages" element={<Messages role="mentor" />} />
-            <Route path="forums" element={<StudentForum module="mentor" />} />
-            <Route path="forums/:postId" element={<StudentForumPost module="mentor" />} />
           </Route>
           <Route
             path="/admin"
@@ -100,13 +92,11 @@ export default function App() {
             <Route path="mentors" element={<AdminMentors />} />
             <Route path="users" element={<AdminUsers />} />
             <Route path="payment" element={<AdminPayment />} />
-            <Route path="messages" element={<Messages role="admin" />} />
-            <Route path="forums" element={<StudentForum module="admin" />} />
-            <Route path="forums/:postId" element={<StudentForumPost module="admin" />} />
           </Route>
           <Route path="/forbidden" element={<Forbidden />} />
           <Route path="*" element={<NotFound />} />
         </Routes>
+        </div>
       </AuthProvider>
     </BrowserRouter>
   );

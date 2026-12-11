@@ -83,10 +83,10 @@ export default function AdminMentors() {
     <div>
       <div className="page-head">
         <div>
-          <h1 className="page-title">Mentors</h1>
+          <h1 className="page-title">Instructors</h1>
           <p className="page-sub">
-            Approve mentors by their Google email. Firestore rules check this list before granting
-            the mentor role.
+            Approve instructors by their Google email. Firestore rules check this list before granting
+            the instructor role.
           </p>
         </div>
       </div>
@@ -96,7 +96,7 @@ export default function AdminMentors() {
 
       <div className="grid grid-2">
         <div className="card form-card">
-          <h3 className="card-title">Approve a mentor</h3>
+          <h3 className="card-title">Approve an instructor</h3>
           <p className="hint">
             The mentor signs in with Google using this exact email. Their first sign-in
             automatically creates their mentor account.

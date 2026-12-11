@@ -1,8 +1,11 @@
-const ALLOWED_TEMPLATES = new Set([
-  "offerLetter",
-  "paymentConfirmed",
-  "certificate"
-]);
+const EMAIL_LIMIT_PER_IP = 30;
+const EMAIL_WINDOW_MS = 60 * 60 * 1000;
+const emailRateBuckets = new Map();
+const ALLOWED_TEMPLATES = new Set(["registration", "paymentConfirmed"]);
+
+function normalizeEmail(value) {
+  return String(value || "").trim().toLowerCase();
+}
 
 function escapeHtml(value) {
   return String(value ?? "")
@@ -13,14 +16,33 @@ function escapeHtml(value) {
     .replaceAll("'", "&#039;");
 }
 
+function isEmailRateLimited(request) {
+  const forwarded = request.headers.get("x-forwarded-for") || "";
+  const ip = forwarded.split(",")[0].trim() || "unknown";
+  const now = Date.now();
+  const timestamps = (emailRateBuckets.get(ip) || []).filter(
+    (timestamp) => now - timestamp < EMAIL_WINDOW_MS
+  );
+  if (timestamps.length >= EMAIL_LIMIT_PER_IP) {
+    emailRateBuckets.set(ip, timestamps);
+    return true;
+  }
+  timestamps.push(now);
+  emailRateBuckets.set(ip, timestamps);
+  return false;
+}
+
 async function verifyFirebaseUser(request) {
   const authorization = request.headers.get("authorization") || "";
   const idToken = authorization.startsWith("Bearer ")
     ? authorization.slice("Bearer ".length).trim()
     : "";
   const apiKey = process.env.FIREBASE_API_KEY || process.env.VITE_FIREBASE_API_KEY;
-  if (!idToken || !apiKey) {
-    throw new Error("Authentication is not configured.");
+  if (!idToken) throw new Error("Authentication is required.");
+  if (!apiKey) {
+    const error = new Error("Firebase authentication is not configured.");
+    error.status = 503;
+    throw error;
   }
 
   const authResponse = await fetch(
@@ -36,149 +58,193 @@ async function verifyFirebaseUser(request) {
   const authData = await authResponse.json();
   const account = authData.users?.[0];
   if (!account) throw new Error("Invalid session.");
-  return {
-    uid: account.localId,
-    email: account.email || ""
-  };
+  return { uid: account.localId, email: normalizeEmail(account.email) };
 }
 
 async function getUserRole(user) {
   const projectId = process.env.FIREBASE_PROJECT_ID || process.env.VITE_FIREBASE_PROJECT_ID;
   if (!projectId) throw new Error("Firebase project is not configured.");
-
-  const apiKey = process.env.FIREBASE_API_KEY || process.env.VITE_FIREBASE_API_KEY;
-  const authorization = user.idToken;
   const response = await fetch(
     `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/databases/(default)/documents/users/${encodeURIComponent(user.uid)}`,
-    {
-      headers: authorization
-        ? { authorization: `Bearer ${authorization}` }
-        : {}
-    }
+    { headers: { authorization: `Bearer ${user.idToken}` } }
   );
-  if (!response.ok) return "student";
-
+  if (!response.ok) throw new Error("Unable to verify your account role.");
   const document = await response.json();
   const role = document.fields?.role?.stringValue;
   return role === "admin" || role === "mentor" ? role : "student";
 }
 
-function templateMessage(templateKey, params) {
-  if (templateKey === "offerLetter") {
+function isAllowedRequest(request) {
+  const origin = request.headers.get("origin");
+  const host = request.headers.get("host");
+  if (!origin) return true;
+  if (request.headers.get("x-internyet-client") !== "1") return false;
+
+  const allowedOrigins = (process.env.APP_ORIGIN || "")
+    .split(",")
+    .map((value) => value.trim())
+    .filter(Boolean);
+  if (host) allowedOrigins.push(`https://${host}`);
+
+  try {
+    const originUrl = new URL(origin);
+    return allowedOrigins.some((allowed) => {
+      try {
+        return new URL(allowed).origin === originUrl.origin;
+      } catch {
+        return false;
+      }
+    });
+  } catch {
+    return false;
+  }
+}
+
+function templateParams(templateKey, params, recipient) {
+  const safe = (value) => escapeHtml(value);
+  if (templateKey === "registration") {
     return {
-      subject: `Your offer letter - ${params.offerNumber || "Internship"}`,
-      html: `
-        <p>Dear ${escapeHtml(params.studentName)},</p>
-        <p>Your internship offer letter ${escapeHtml(params.offerNumber)} has been generated.</p>
-        <p><strong>Program:</strong> ${escapeHtml(params.program)}<br>
-        <strong>Organization:</strong> ${escapeHtml(params.organization)}<br>
-        <strong>Duration:</strong> ${escapeHtml(params.duration)}<br>
-        <strong>Stipend:</strong> ${escapeHtml(params.stipend)}</p>
-        <p>Contact: ${escapeHtml(params.contactEmail)}${params.contactPhone ? ` | ${escapeHtml(params.contactPhone)}` : ""}</p>
-      `
+      to_email: recipient,
+      student_name: safe(params.studentName),
+      organization: safe(params.organization),
+      program: safe(params.program),
+      duration: safe(params.duration),
+      contact_email: safe(params.contactEmail),
+      contact_phone: safe(params.contactPhone),
+      registered_at: safe(params.registeredAt)
     };
   }
-
-  if (templateKey === "paymentConfirmed") {
-    return {
-      subject: "Your internship payment has been verified",
-      html: `
-        <p>Dear ${escapeHtml(params.studentName)},</p>
-        <p>Your payment of ${escapeHtml(params.fee)} has been verified.</p>
-        <p><strong>Verified by:</strong> ${escapeHtml(params.verifiedBy)}<br>
-        <strong>Verified at:</strong> ${escapeHtml(params.verifiedAt)}</p>
-      `
-    };
-  }
-
   return {
-    subject: "Your internship certificate is ready",
-    html: `
-      <p>Dear ${escapeHtml(params.studentName)},</p>
-      <p>Your certificate ${escapeHtml(params.certificateNumber)} has been issued.</p>
-      <p><strong>Organization:</strong> ${escapeHtml(params.organization)}<br>
-      <strong>Program:</strong> ${escapeHtml(params.program)}<br>
-      <strong>Completed:</strong> ${escapeHtml(params.completedAt)}</p>
-      ${params.verifyUrl ? `<p><a href="${escapeHtml(params.verifyUrl)}">Verify your certificate</a></p>` : ""}
-    `
+    to_email: recipient,
+    student_name: safe(params.studentName),
+    organization: safe(params.organization),
+    fee: safe(params.fee),
+    qr_slot: safe(params.qrSlot),
+    payer_name: safe(params.payerName),
+    payer_bank: safe(params.payerBank),
+    transaction_ref: safe(params.transactionRef),
+    verified_by: safe(params.verifiedBy),
+    verified_at: safe(params.verifiedAt)
   };
 }
 
 export default async function handler(request, response) {
+  if (request.method === "OPTIONS") {
+    if (!isAllowedRequest(request)) {
+      response.status(403).json({ error: "Cross-origin requests are not allowed." });
+      return;
+    }
+    response.status(204).end();
+    return;
+  }
   if (request.method !== "POST") {
     response.status(405).json({ error: "Method not allowed." });
     return;
   }
+  if (!isAllowedRequest(request)) {
+    response.status(403).json({ error: "Cross-origin requests are not allowed." });
+    return;
+  }
+  if (isEmailRateLimited(request)) {
+    response.status(429).json({ error: "Too many email requests. Try again later." });
+    return;
+  }
 
+  let user;
   try {
     const authorization = request.headers.get("authorization") || "";
-    const idToken = authorization.startsWith("Bearer ")
-      ? authorization.slice("Bearer ".length).trim()
-      : "";
-    const user = await verifyFirebaseUser(request);
-    user.idToken = idToken;
+    user = await verifyFirebaseUser(request);
+    user.idToken = authorization.slice("Bearer ".length).trim();
+  } catch (error) {
+    response.status(error.status || 401).json({ error: error.message || "Authentication failed." });
+    return;
+  }
 
-    const body = await request.json();
-    const templateKey = body.templateKey;
-    const params = body.params || {};
-    const recipient = String(params.email || "").trim();
+  let body;
+  try {
+    body = await request.json();
+  } catch {
+    response.status(400).json({ error: "Request body must be valid JSON." });
+    return;
+  }
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    response.status(400).json({ error: "Request body must be an object." });
+    return;
+  }
 
-    if (!ALLOWED_TEMPLATES.has(templateKey)) {
-      response.status(400).json({ error: "Invalid email template." });
+  const templateKey = body.templateKey;
+  const params = body.params;
+  if (!params || typeof params !== "object" || Array.isArray(params)) {
+    response.status(400).json({ error: "Email parameters are required." });
+    return;
+  }
+  const recipient = normalizeEmail(params.email);
+  const values = Object.entries(params).map(([, value]) => String(value ?? ""));
+  if (values.some((value) => value.length > 2000)) {
+    response.status(400).json({ error: "One or more fields are too long." });
+    return;
+  }
+  if (!ALLOWED_TEMPLATES.has(templateKey)) {
+    response.status(400).json({ error: "Invalid email template." });
+    return;
+  }
+  if (!recipient || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(recipient)) {
+    response.status(400).json({ error: "A valid recipient email is required." });
+    return;
+  }
+
+  let role;
+  try {
+    role = await getUserRole(user);
+  } catch (error) {
+    response.status(401).json({ error: error.message || "Unable to verify account role." });
+    return;
+  }
+  if (templateKey === "registration") {
+    if (role !== "student" || recipient !== user.email) {
+      response.status(403).json({ error: "Not allowed to send this email." });
       return;
     }
-    if (!recipient || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(recipient)) {
-      response.status(400).json({ error: "A valid recipient email is required." });
-      return;
-    }
+  } else if (role !== "admin") {
+    response.status(403).json({ error: "Only admins may send payment confirmations." });
+    return;
+  }
 
-    const role = await getUserRole(user);
-    if (templateKey === "offerLetter") {
-      if (role !== "student" || recipient !== user.email) {
-        response.status(403).json({ error: "Not allowed to send this email." });
-        return;
-      }
-    } else if (templateKey === "paymentConfirmed") {
-      if (role !== "admin") {
-        response.status(403).json({ error: "Only admins may send payment confirmations." });
-        return;
-      }
-    } else if (role !== "mentor" && role !== "admin") {
-      response.status(403).json({ error: "Only mentors or admins may send certificate emails." });
-      return;
-    }
+  const serviceId = process.env.EMAILJS_SERVICE_ID;
+  const publicKey = process.env.EMAILJS_PUBLIC_KEY;
+  const privateKey = process.env.EMAILJS_PRIVATE_KEY;
+  const templateId = templateKey === "registration"
+    ? process.env.EMAILJS_REGISTRATION_TEMPLATE_ID
+    : process.env.EMAILJS_PAYMENT_TEMPLATE_ID;
+  if (!serviceId || !publicKey || !privateKey || !templateId) {
+    response.status(503).json({ error: "EmailJS delivery is not configured." });
+    return;
+  }
 
-    const resendApiKey = process.env.RESEND_API_KEY;
-    const fromEmail = process.env.RESEND_FROM_EMAIL;
-    const fromName = process.env.RESEND_FROM_NAME || "Internship Portal";
-    if (!resendApiKey || !fromEmail) {
-      response.status(503).json({ error: "Email delivery is not configured." });
-      return;
-    }
-
-    const message = templateMessage(templateKey, params);
-    const response = await fetch("https://api.resend.com/emails", {
+  try {
+    const emailResponse = await fetch("https://api.emailjs.com/api/v1.0/email/send", {
       method: "POST",
-      headers: {
-        authorization: `Bearer ${resendApiKey}`,
-        "content-type": "application/json"
-      },
+      headers: { "content-type": "application/json" },
       body: JSON.stringify({
-        from: `${fromName} <${fromEmail}>`,
-        to: [recipient],
-        subject: message.subject,
-        html: message.html
+        service_id: serviceId,
+        template_id: templateId,
+        user_id: publicKey,
+        accessToken: privateKey,
+        template_params: templateParams(templateKey, params, recipient)
       })
     });
-    const data = await response.json();
-    if (!response.ok) {
-      console.error("Resend error:", data);
-      response.status(502).json({ error: "Email delivery failed." });
+    if (!emailResponse.ok) {
+      console.error("EmailJS delivery failed with status:", emailResponse.status);
+      response.status(emailResponse.status === 429 ? 429 : 502).json({
+        error: emailResponse.status === 429
+          ? "EmailJS rate limit reached. Try again later."
+          : "Email delivery failed."
+      });
       return;
     }
-
-    response.status(200).json({ id: data.id });
+    response.status(200).json({ sent: true });
   } catch (error) {
-    response.status(401).json({ error: error.message || "Authentication failed." });
+    console.error("EmailJS request failed:", error);
+    response.status(502).json({ error: "Email delivery failed." });
   }
 }

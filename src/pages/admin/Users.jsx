@@ -5,7 +5,7 @@ import { FullPageLoader } from "../../components/FullPageLoader";
 import { formatDate, initials } from "../../utils/format";
 
 const ROLE_TONE = { student: "gray", mentor: "blue", admin: "amber" };
-const ROLE_LABEL = { student: "Student", mentor: "Mentor", admin: "Admin" };
+const ROLE_LABEL = { student: "Learner", mentor: "Instructor", admin: "Admin" };
 
 export default function AdminUsers() {
   const [users, setUsers] = useState(null);
@@ -45,8 +45,8 @@ export default function AdminUsers() {
           onChange={(e) => setRoleFilter(e.target.value)}
         >
           <option value="all">All roles</option>
-          <option value="student">Students</option>
-          <option value="mentor">Mentors</option>
+          <option value="student">Learners</option>
+          <option value="mentor">Instructors</option>
           <option value="admin">Admins</option>
         </select>
       </div>

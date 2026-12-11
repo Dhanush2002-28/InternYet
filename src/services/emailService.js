@@ -8,8 +8,7 @@ function feeText() {
 
 async function dispatch(templateKey, params) {
   if (!auth?.currentUser) {
-    console.info(`[email] No authenticated user - skipped "${templateKey}"`);
-    return { skipped: true };
+    throw new Error(`Cannot send "${templateKey}" email without an authenticated user.`);
   }
   try {
     const idToken = await auth.currentUser.getIdToken();
@@ -17,36 +16,39 @@ async function dispatch(templateKey, params) {
       method: "POST",
       headers: {
         "content-type": "application/json",
+        "x-internyet-client": "1",
         authorization: `Bearer ${idToken}`
       },
       body: JSON.stringify({ templateKey, params })
     });
-    const data = await response.json();
-    if (!response.ok) throw new Error(data.error || "Email delivery failed.");
+    let data = null;
+    try {
+      data = await response.json();
+    } catch {
+      data = null;
+    }
+    if (!response.ok) throw new Error(data?.error || "Email delivery failed.");
+    if (!data?.sent) throw new Error("Email service returned an invalid response.");
     return data;
   } catch (error) {
     if (error instanceof TypeError) {
-      console.info(`[email] Email API unavailable locally - skipped "${templateKey}"`);
-      return { skipped: true };
+      throw new Error("Email service is unreachable. The email was not sent.");
     }
     throw error;
   }
 }
 
-// Sent when a student completes their profile and the offer letter is generated.
-export function sendOfferLetterEmail(profile) {
-  const offer = profile.offerLetter || {};
-  return dispatch("offerLetter", {
+// Sent when a learner submits their one-time course registration.
+export function sendRegistrationEmail(profile) {
+  return dispatch("registration", {
     email: profile.email || "",
     studentName: profile.name || "",
-    offerNumber: offer.number || "",
     organization: organization.name,
     program: organization.program,
     duration: organization.duration,
-    stipend: organization.stipend,
     contactEmail: organization.email,
     contactPhone: organization.phone,
-    issuedAt: formatDate(offer.issuedAt)
+    registeredAt: formatDate(new Date().toISOString())
   });
 }
 
@@ -56,27 +58,12 @@ export function sendPaymentConfirmationEmail(student, submission, verification) 
     email: student.email || submission.email || "",
     studentName: student.name || submission.name || "",
     fee: feeText(),
+    organization: organization.name,
     qrSlot: submission.qrSlot,
     payerName: submission.payerName || "",
     payerBank: submission.payerBank || "",
     transactionRef: submission.transactionRef || "",
     verifiedBy: verification?.verifiedBy || "Admin",
     verifiedAt: formatDate(verification?.verifiedAt)
-  });
-}
-
-// Sent when a mentor marks the internship complete and the certificate is issued.
-export function sendCertificateEmail(student, certificate, completedAt) {
-  return dispatch("certificate", {
-    email: student.email || "",
-    studentName: student.name || "",
-    certificateNumber: certificate.number || "",
-    organization: organization.name,
-    program: organization.program,
-    duration: organization.duration,
-    completedAt: formatDate(completedAt || certificate.issuedAt),
-    issuedBy: certificate.issuerName || "",
-    portalUrl: `${window.location.origin}/student/certificate`,
-    verifyUrl: `${window.location.origin}/verify?c=${encodeURIComponent(certificate.number || "")}`
   });
 }

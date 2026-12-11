@@ -58,7 +58,7 @@ export function sortClassesDesc(classes) {
 export function internshipStatusLabel(status) {
   if (status === "in-progress") return "In progress";
   if (status === "completed") return "Completed";
-  return "Registered";
+  return "Enrolled";
 }
 
 export function internshipStatusTone(status) {

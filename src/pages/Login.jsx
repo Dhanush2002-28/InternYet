@@ -1,10 +1,20 @@
 import InstallAppPrompt from "../components/InstallAppPrompt";
+import ContactFooter from "../components/ContactFooter";
 import { useState } from "react";
-import { Link, Navigate } from "react-router-dom";
+import { Link, Navigate, useLocation } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
-import { canUseGoogle, isDemoMode, sendResetPasswordEmail, signInWithEmail, signInWithGoogle } from "../data/auth";
+import {
+  canUseGoogle,
+  isDemoMode,
+  sendResetPasswordEmail,
+  signInWithEmail,
+  signInWithGoogle,
+  signOutUser
+} from "../data/auth";
 import { friendlyAuthError, isValidEmail } from "../utils/validators";
 import { roleHome } from "../components/ProtectedRoute";
+import { auth } from "../firebase/app";
+import PasswordInput from "../components/PasswordInput";
 
 const DEMO_ACCOUNTS = [
   { label: "Student", email: "student@demo.com", password: "Student@1234" },
@@ -37,14 +47,21 @@ function GoogleIcon() {
 
 export default function Login() {
   const { user, profile, loading } = useAuth();
+  const location = useLocation();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
+  const [notice, setNotice] = useState(location.state?.notice || "");
   const [busy, setBusy] = useState(false);
 
-  if (!loading && user && user.needsPasswordSetup) {
+  if (!loading && !profile && auth?.currentUser?.phoneNumber && !auth.currentUser.email) {
+    return <Navigate to="/register" replace />;
+  }
+  if (!loading && user?.needsPasswordSetup) {
     return <Navigate to="/setup-password" replace />;
+  }
+  if (!loading && user && profile?.role === "student" && !profile.registrationSubmittedAt && !profile.offerLetter) {
+    return <Navigate to="/complete-profile" replace />;
   }
   if (!loading && user && profile) return <Navigate to={roleHome(profile.role)} replace />;
 
@@ -66,7 +83,12 @@ export default function Login() {
     setNotice("");
     setBusy(true);
     try {
-      await signInWithGoogle();
+      const signedIn = await signInWithGoogle();
+      if (!signedIn.hasProfile) {
+        await signOutUser();
+        setError("Could not prepare your course account. Please try again or contact the admin.");
+        setBusy(false);
+      }
     } catch (err) {
       setError(friendlyAuthError(err));
       setBusy(false);
@@ -76,7 +98,7 @@ export default function Login() {
   async function handleResetPassword() {
     setError("");
     setNotice("");
-    const normalizedEmail = email.trim();
+    const normalizedEmail = email.trim().toLowerCase();
     if (!isValidEmail(normalizedEmail)) {
       setError("Enter your email address, then choose Forgot password?");
       return;
@@ -103,11 +125,11 @@ export default function Login() {
         <Link to="/" className="auth-back">&larr; Back to home</Link>
       <div className="auth-card">
         <Link to="/" className="brand auth-brand">
-          <span className="brand-mark">IP</span>
-          <span className="brand-name">Internship Portal</span>
+          <span className="brand-mark">VC</span>
+          <span className="brand-name">VLSI Course Portal</span>
         </Link>
         <h1 className="auth-title">Welcome back</h1>
-        <p className="auth-sub">Sign in to your internship account.</p>
+        <p className="auth-sub">Sign in to your course account.</p>
 
         {isDemoMode && (
           <div className="demo-creds">
@@ -148,13 +170,13 @@ export default function Login() {
           </div>
           <div className="field">
             <label htmlFor="login-password">Password</label>
-            <input
+            <PasswordInput
               id="login-password"
-              className="input"
-              type="password"
+              label="Password"
               autoComplete="current-password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
+              disabled={busy}
               required
             />
           </div>
@@ -193,6 +215,7 @@ export default function Login() {
           New here? <Link to="/register">Create a student account</Link>
         </p>
       </div>
+      <ContactFooter />
       </div>
     </div>
   );

@@ -50,7 +50,7 @@ export default function Verify() {
       <div className="verify-topbar">
         <div className="verify-topbar-inner">
           <div className="brand">
-            <span className="brand-mark">IP</span>
+            <span className="brand-mark">VC</span>
             <span className="brand-name">{organization.shortName}</span>
           </div>
           <Link className="verify-back" to="/">
@@ -62,7 +62,7 @@ export default function Verify() {
       <div className="verify-wrap">
         <div className="verify-card">
           <span className="eyebrow">Official verification</span>
-          <h1 className="verify-title">Verify an internship certificate</h1>
+          <h1 className="verify-title">Verify a course certificate</h1>
           <p className="verify-sub">
             Enter the Certificate ID printed on the certificate (for example{" "}
             <span className="mono">CERT-2026-0001</span>) to confirm it was issued by{" "}
@@ -99,7 +99,7 @@ export default function Verify() {
                   <p className="verify-note">
                     No certificate with ID <span className="mono">{result.number}</span> was found in
                     the {organization.name} records. Double-check the ID printed on the certificate,
-                    or contact {organization.email} for assistance.
+                    or use the contact link in the footer for assistance.
                   </p>
                 ) : (
                   <>
@@ -109,7 +109,7 @@ export default function Verify() {
                         <dd className="mono">{cert.number}</dd>
                       </div>
                       <div>
-                        <dt>Student name</dt>
+                        <dt>Learner name</dt>
                         <dd>{cert.studentName}</dd>
                       </div>
                       <div>
@@ -145,9 +145,10 @@ export default function Verify() {
             </div>
           )}
         </div>
-        <p className="verify-foot">
-          {organization.name} · {organization.website} · Questions? {organization.email}
-        </p>
+        <footer className="verify-foot">
+          {organization.name} · {organization.website} · Contact admin:{" "}
+          <a href={`mailto:${organization.email}`}>{organization.email}</a>
+        </footer>
       </div>
     </div>
   );

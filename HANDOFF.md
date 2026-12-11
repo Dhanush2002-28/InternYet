@@ -1,4 +1,4 @@
-# InternYet — Work Handoff
+# VLSI Course Portal — Work Handoff
 
 > This file lets an AI assistant (or a fresh session) on another machine pick up work with
 > zero context loss. Read top to bottom before editing.
@@ -6,10 +6,10 @@
 
 ## 1. What this project is
 
-End-to-end internship portal (React + Vite SPA) for an 8-week online internship program:
+End-to-end VLSI course portal (React + Vite SPA) for an 8-week online course:
 
-- **Students**: register → automatic offer letter (PDF) → complete profile → live Google Meet
-  classes → completion certificate (PDF, unique ID, revocable, publicly verifiable)
+- **Learners**: register → course enrollment record (PDF) → complete profile → live online
+  classes → course certificate (PDF, unique ID, revocable, publicly verifiable)
 - **Mentors**: student directory, class scheduling (Meet links), certificate issuance/revocation
 - **Admin**: program overview, mentor approval (allowlist), all-users list
 - **Public**: landing page, login/register, certificate verification portal (`/verify?c=CERT-YYYY-NNNN`)
@@ -18,7 +18,7 @@ End-to-end internship portal (React + Vite SPA) for an 8-week online internship 
 - **Payments**: deterministic UPI QR assignment from an admin-managed pool (any number of
   QRs, per-QR UPI ID + enable/disable, global pause switch), one-tap UPI deep link,
   compulsory payment screenshot, admin cross-verification
-- **Emails (Resend)**: offer letter on profile completion, payment confirmation on admin
+- **Emails (Resend)**: enrollment record on profile completion, payment confirmation on admin
   verification, certificate on completion (paste-ready templates in `email-templates/`)
 - **Access control**: student modules locked until payment verified (Dashboard, Profile,
   Payment stay open); dashboard masks module data while locked
@@ -165,14 +165,15 @@ Every function in `src/data/store.js` and `src/data/auth.js` branches:
 | `src/pages/admin/Payment.jsx` | QR pool (add any number, auto-resize, per-QR UPI ID, enable/disable), pause switch, submissions table with proof, verify action |
 | `firestore.rules` | Server-side RBAC for every collection |
 | `vercel.json` | SPA rewrite + CSP/nosniff/XFO/Referrer-Policy headers |
-| `src/services/emailService.js` | Resend client: offer letter, payment confirmation, certificate (skipped when unconfigured) |
+| `src/services/emailService.js` | Resend client: enrollment record, payment confirmation, certificate (skipped when unconfigured) |
 | `public/sw.js` + `public/manifest.webmanifest` + `public/icons/*` | PWA (SW registers in PROD builds only) |
 
 ### Data model (Firestore collections / demo keys)
 
 - `users/{uid}` — profile: `role` (student|mentor|admin), name, email, phone, dob, degree,
-  branch, university, graduationYear, address, skills, `offerLetter`,
-  `internship { status: registered|in-progress|completed, completedAt, certificate { number, issuedAt, issuerName } }`
+  branch, university, graduationYear, address, skills, `offerLetter` (legacy field name for the
+  enrollment record),
+  `internship { status: registered|in-progress|completed, completedAt, certificate { number, issuedAt, issuerName } }` (legacy field name for course progress)
 - `users/{uid}/notifications/{id}` — `{ id, type: chat|forum|class|certificate, title, text,
   ref { kind, convId|classId|postId }, fromUid, read, at }`
 - `classes/{id}` — title, description, date, time, meetUrl, mentorUid, mentorName,
@@ -217,9 +218,9 @@ Every function in `src/data/store.js` and `src/data/auth.js` branches:
     `approvedMentors/{email}` entry; admin creation requires `adminAllowlist/{email}`
     (`write: if false`).
   - update: students may edit ONLY their own profile fields - `role`/`uid`/`createdAt`
-    immutable, `internship` writable once (to in-progress) before a mentor has set it,
+    immutable, `internship` writable once (to in-progress) before an instructor has set it,
     `offerLetter` writable once at first profile completion (prevents self-issued
-    certificates/offer letters). Mentors/admins may write ONLY the `internship` block on
+    certificates/enrollment records). Mentors/admins may write ONLY the `internship` block on
     student records - no role changes, no cross-role tampering (fixes mentor->admin
     escalation).
   - notifications: self-inbox or staff-only create (no cross-user injection).
@@ -247,7 +248,7 @@ Every function in `src/data/store.js` and `src/data/auth.js` branches:
   tinted card, button text **"Register now"**), stats, footer. Dark-mode aware.
 - Auth: login (Google + email/password), register (validation, friendly errors),
   complete-profile wizard after registration, role-based home redirect.
-- Student module: Dashboard, My Classes (join Meet), Forum, Offer Letter (PDF),
+- Student module: Dashboard, My Classes (join Meet), Forum, Enrollment Record (PDF),
   Certificate (PDF + verify link), Messages, Profile.
 - Mentor module: Dashboard, Students (table + detail panel, mark complete →
   certificate PDF + record + notification), Classes (status update/cancel + notifications),
@@ -265,7 +266,7 @@ Every function in `src/data/store.js` and `src/data/auth.js` branches:
 - Payment gating: `PaymentGate` locks classes/forum/offer-letter/certificate/messages until
   the student's payment is verified (live via onSnapshot). Nav hides locked links; the
   dashboard masks all module data while locked.
-- Emails (Resend): offer letter (profile completion), payment confirmation (admin
+- Emails (Resend): enrollment record (profile completion), payment confirmation (admin
   verify), certificate (mentor issue). The browser calls `/api/send-email`; delivery is skipped
   when server-only Resend variables are unset.
 - PWA: manifest, 4 generated icons (indigo "IP" mark), service worker (shell

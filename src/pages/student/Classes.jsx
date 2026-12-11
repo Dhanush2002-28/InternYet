@@ -30,7 +30,7 @@ export default function StudentClasses() {
         <div>
           <h1 className="page-title">My classes</h1>
           <p className="page-sub">
-            Live sessions scheduled by your mentor. Join from here using Google Meet.
+            Live course sessions scheduled by your instructor. Join from here using Google Meet.
           </p>
         </div>
       </div>

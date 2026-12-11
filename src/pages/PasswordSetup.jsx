@@ -4,6 +4,7 @@ import { useAuth } from "../context/AuthContext";
 import { roleHome } from "../components/ProtectedRoute";
 import { setPasswordForCurrentUser, signOutUser } from "../data/auth";
 import { friendlyAuthError } from "../utils/validators";
+import PasswordInput from "../components/PasswordInput";
 
 export default function PasswordSetup() {
   const { user, profile } = useAuth();
@@ -14,8 +15,8 @@ export default function PasswordSetup() {
   const [busy, setBusy] = useState(false);
 
   if (!user) return <Navigate to="/login" replace />;
-  if (!user.needsPasswordSetup && profile) {
-    return <Navigate to={roleHome(profile.role)} replace />;
+  if (!user.needsPasswordSetup) {
+    return <Navigate to={profile ? roleHome(profile.role) : "/register"} replace />;
   }
 
   async function handleSubmit(event) {
@@ -48,8 +49,8 @@ export default function PasswordSetup() {
     <div className="auth-wrap">
       <div className="auth-card">
         <div className="brand auth-brand">
-          <span className="brand-mark">IP</span>
-          <span className="brand-name">Internship Portal</span>
+          <span className="brand-mark">VC</span>
+          <span className="brand-name">VLSI Course Portal</span>
         </div>
         <h1 className="auth-title">Create a password</h1>
         <p className="auth-sub">
@@ -59,27 +60,27 @@ export default function PasswordSetup() {
         <form onSubmit={handleSubmit} noValidate>
           <div className="field">
             <label htmlFor="password-setup-password">Password</label>
-            <input
+            <PasswordInput
               id="password-setup-password"
-              className="input"
-              type="password"
+              label="Password"
               autoComplete="new-password"
               value={password}
               onChange={(event) => setPassword(event.target.value)}
               minLength={8}
+              disabled={busy}
               required
             />
           </div>
           <div className="field">
             <label htmlFor="password-setup-confirmation">Confirm password</label>
-            <input
+            <PasswordInput
               id="password-setup-confirmation"
-              className="input"
-              type="password"
+              label="Confirm password"
               autoComplete="new-password"
               value={confirmation}
               onChange={(event) => setConfirmation(event.target.value)}
               minLength={8}
+              disabled={busy}
               required
             />
           </div>

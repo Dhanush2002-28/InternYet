@@ -1,9 +1,9 @@
-Subject: Your internship certificate is ready — {{certificate_number}}
+Subject: Your course completion certificate is ready — {{certificate_number}}
 To: {{email}}
 
 Hello {{student_name}},
 
-Congratulations! You have successfully completed the <strong>{{program}}</strong> ({{duration}}) at {{organization}}. Your internship certificate has been issued.
+Congratulations! You have successfully completed the <strong>{{program}}</strong> ({{duration}}) at {{organization}}. Your course completion certificate has been issued.
 
 <table cellpadding="0" cellspacing="0" style="margin: 20px 0; width: 100%; border-collapse: collapse;">
   <tr>
@@ -26,4 +26,4 @@ We wish you the very best for what comes next.
 
 Warm regards,<br>
 {{organization}}<br>
-<span style="color: #546E7A; font-size: 13px;">Internship Programs</span>
+<span style="color: #546E7A; font-size: 13px;">VLSI Courses</span>

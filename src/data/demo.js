@@ -2,8 +2,12 @@
 // entire portal can be exercised without Firebase credentials or internet.
 // The data layer (src/data/auth.js + src/data/store.js) switches to this
 // automatically whenever VITE_FIREBASE_* env vars are absent.
+import { organization } from "../config/organization";
+import { isValidMobileNumber, normalizeIndianMobileNumber } from "../utils/validators";
+
 const KEYS = {
   users: "ip_demo_users",
+  archivedStudents: "ip_demo_archived_students",
   classes: "ip_demo_classes",
   approved: "ip_demo_approved_mentors",
   certificates: "ip_demo_certificates",
@@ -16,9 +20,13 @@ const KEYS = {
   paymentQrcodes: "ip_demo_payment_qrcodes",
   paymentSubmissions: "ip_demo_payment_submissions",
   paymentVerifications: "ip_demo_payment_verifications",
+  assignments: "ip_demo_assignments",
+  assignmentSubmissions: "ip_demo_assignment_submissions",
+  projectSubmissions: "ip_demo_project_submissions",
   paymentSettings: "ip_demo_payment_settings",
+  registrationSettings: "ip_demo_registration_settings",
   session: "ip_demo_session",
-  seeded: "ip_demo_seeded_v5"
+  seeded: "ip_demo_seeded_v6"
 };
 
 let sessionListener = null;
@@ -76,18 +84,55 @@ export function demoUid(prefix = "u") {
 }
 
 async function hashPassword(password) {
-  if (globalThis.crypto && crypto.subtle) {
-    const buffer = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(password));
-    return Array.from(new Uint8Array(buffer))
-      .map((b) => b.toString(16).padStart(2, "0"))
-      .join("");
-  }
-  let hash = 2166136261;
-  for (const ch of password) {
-    hash ^= ch.codePointAt(0);
-    hash = Math.imul(hash, 16777619);
-  }
-  return `fnv-${(hash >>> 0).toString(16)}`;
+  if (!globalThis.crypto?.subtle) throw new Error("Secure password hashing is unavailable.");
+  const saltBytes = crypto.getRandomValues(new Uint8Array(16));
+  const keyMaterial = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(password),
+    "PBKDF2",
+    false,
+    ["deriveBits"]
+  );
+  const derived = await crypto.subtle.deriveBits(
+    { name: "PBKDF2", salt: saltBytes, iterations: 210000, hash: "SHA-256" },
+    keyMaterial,
+    256
+  );
+  const toHex = (bytes) => Array.from(bytes, (value) => value.toString(16).padStart(2, "0")).join("");
+  return {
+    algorithm: "PBKDF2-SHA256",
+    iterations: 210000,
+    salt: toHex(saltBytes),
+    hash: toHex(new Uint8Array(derived))
+  };
+}
+
+async function verifyPassword(password, stored) {
+  if (!stored || typeof stored !== "object" || !stored.salt || !stored.hash) return false;
+  const saltBytes = new Uint8Array(
+    stored.salt.match(/.{1,2}/g).map((byte) => parseInt(byte, 16))
+  );
+  const keyMaterial = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(password),
+    "PBKDF2",
+    false,
+    ["deriveBits"]
+  );
+  const derived = await crypto.subtle.deriveBits(
+    {
+      name: "PBKDF2",
+      salt: saltBytes,
+      iterations: stored.iterations || 210000,
+      hash: "SHA-256"
+    },
+    keyMaterial,
+    256
+  );
+  const hash = Array.from(new Uint8Array(derived), (value) =>
+    value.toString(16).padStart(2, "0")
+  ).join("");
+  return hash === stored.hash;
 }
 
 function publicUser(user) {
@@ -140,13 +185,12 @@ function studentProfile({
     createdAt: iso(-registeredDaysAgo)
   };
   if (offerDaysAgo === null) {
-    user.offerLetter = null;
     user.internship = { status: "registered" };
   } else if (completedDaysAgo === null) {
-    user.offerLetter = { number: `OFFER-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`, issuedAt: iso(-offerDaysAgo) };
+    user.registrationSubmittedAt = iso(-offerDaysAgo);
     user.internship = { status: "in-progress" };
   } else {
-    user.offerLetter = { number: `OFFER-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`, issuedAt: iso(-offerDaysAgo) };
+    user.registrationSubmittedAt = iso(-offerDaysAgo);
     user.internship = {
       status: "completed",
       completedAt: iso(-completedDaysAgo),
@@ -197,7 +241,7 @@ export function demoSeed() {
     university: "Delhi Technological University",
     graduationYear: "2026",
     address: "New Delhi, India",
-    skills: "JavaScript, React, Python",
+    skills: "Digital design, Verilog HDL, SystemVerilog",
     registeredDaysAgo: 10,
     offerDaysAgo: 9
   });
@@ -213,7 +257,7 @@ export function demoSeed() {
     university: "Nirma University",
     graduationYear: "2026",
     address: "Ahmedabad, Gujarat",
-    skills: "Java, SQL, Node.js",
+    skills: "Verilog HDL, RTL design, FPGA",
     registeredDaysAgo: 20,
     offerDaysAgo: 19,
     completedDaysAgo: 1
@@ -230,7 +274,7 @@ export function demoSeed() {
     university: "Anna University",
     graduationYear: "2026",
     address: "Chennai, Tamil Nadu",
-    skills: "Python, Data Structures, MySQL",
+    skills: "Digital electronics, Verilog HDL, simulation",
     registeredDaysAgo: 14,
     offerDaysAgo: 13
   });
@@ -246,7 +290,7 @@ export function demoSeed() {
     university: "Symbiosis Institute of Technology",
     graduationYear: "2026",
     address: "Pune, Maharashtra",
-    skills: "React, Firebase, UI Design",
+    skills: "SystemVerilog, logic design, testbenches",
     registeredDaysAgo: 12,
     offerDaysAgo: 11
   });
@@ -273,12 +317,12 @@ export function demoSeed() {
     password: "David@1234",
     phone: "+91 98200 33445",
     dob: "2003-02-09",
-    degree: "BBA",
-    branch: "Business Analytics",
+    degree: "B.Tech",
+    branch: "Electronics and Communication",
     university: "Xavier Institute, Mumbai",
     graduationYear: "2026",
     address: "Mumbai, Maharashtra",
-    skills: "Excel, Power BI, Presentation",
+    skills: "ASIC design flow, RTL verification",
     registeredDaysAgo: 22,
     offerDaysAgo: 21,
     completedDaysAgo: 4
@@ -295,7 +339,7 @@ export function demoSeed() {
     university: "MKPU Ernakulam",
     graduationYear: "2026",
     address: "Kochi, Kerala",
-    skills: "C++, Algorithms, Git",
+    skills: "Digital logic, Verilog HDL, FPGA",
     registeredDaysAgo: 8,
     offerDaysAgo: 7
   });
@@ -323,8 +367,8 @@ export function demoSeed() {
       write(KEYS.classes, [
         {
           id: demoUid("c"),
-          title: "React Fundamentals - Week 1",
-          description: "Components, props and state management.",
+          title: "Digital Logic Design - Week 1",
+          description: "Logic gates, Boolean algebra and combinational circuits.",
           date: dateOnly(-7),
           time: "10:00",
           mentorUid: mentor.uid,
@@ -335,8 +379,8 @@ export function demoSeed() {
         },
         {
           id: demoUid("c"),
-          title: "Git & GitHub for Teams",
-          description: "Branching, pull requests and code review basics.",
+          title: "Verilog HDL Fundamentals",
+          description: "Modules, data types and RTL coding basics.",
           date: dateOnly(1),
           time: "11:00",
           mentorUid: mentor.uid,
@@ -347,8 +391,8 @@ export function demoSeed() {
         },
         {
           id: demoUid("c"),
-          title: "Data Structures Bootcamp",
-          description: "Arrays, stacks and problem solving patterns.",
+          title: "RTL Simulation and Testbenches",
+          description: "Simulate and verify a synchronous digital design.",
           date: dateOnly(2),
           time: "14:00",
           mentorUid: mentor.uid,
@@ -359,8 +403,8 @@ export function demoSeed() {
         },
         {
           id: demoUid("c"),
-          title: "Mock Interview Session",
-          description: "Technical round simulation with feedback.",
+          title: "VLSI Design Review",
+          description: "Review your RTL project and discuss design tradeoffs.",
           date: dateOnly(-2),
           time: "16:00",
           mentorUid: mentor.uid,
@@ -371,8 +415,8 @@ export function demoSeed() {
         },
         {
           id: demoUid("c"),
-          title: "Project Workshop - REST APIs",
-          description: "Design and expose a simple REST API end to end.",
+          title: "FPGA Design Project Workshop",
+          description: "Implement and test a small digital system on an FPGA.",
           date: dateOnly(6),
           time: "11:30",
           mentorUid: mentor.uid,
@@ -383,8 +427,8 @@ export function demoSeed() {
         },
         {
           id: demoUid("c"),
-          title: "Git & CI Basics for Students",
-          description: "Push to main safely: actions and protected branches.",
+          title: "ASIC Design Flow Overview",
+          description: "Explore synthesis, timing analysis and physical design stages.",
           date: dateOnly(9),
           time: "15:00",
           mentorUid: mentor.uid,
@@ -402,7 +446,7 @@ export function demoSeed() {
           .map((s) => ({
             number: s.internship.certificate.number,
             studentName: s.name,
-            program: `Summer Internship Program ${new Date().getFullYear()}`,
+            program: organization.program,
             completedAt: s.internship.completedAt,
             issuedAt: s.internship.certificate.issuedAt,
             issuerName: s.internship.certificate.issuerName,
@@ -411,8 +455,8 @@ export function demoSeed() {
       );
       const post1 = {
         id: demoUid("post"),
-        title: "How are you all preparing for the final review?",
-        body: "My project is a small library REST API. The basics work but I am stuck on error handling. What approach worked best for your final review?",
+        title: "How are you preparing for the final design review?",
+        body: "I have completed the RTL for my project and am preparing the testbench. What simulations helped you catch issues before the final review?",
         authorUid: s1.uid,
         authorName: s1.name,
         authorRole: "student",
@@ -421,7 +465,7 @@ export function demoSeed() {
       const post2 = {
         id: demoUid("post"),
         title: "Tips for the first week?",
-        body: "Just registered and a little nervous about the live Google Meet sessions. Anything that helped you in the first few days?",
+        body: "I just enrolled and am getting ready for the live VLSI sessions. What should I review before the first class?",
         authorUid: s3.uid,
         authorName: s3.name,
         authorRole: "student",
@@ -432,7 +476,7 @@ export function demoSeed() {
         [post1.id]: [
           {
             id: demoUid("reply"),
-            body: "I kept a shared doc of questions and raised them in the next Meet session. The mentor cleared most of them on the spot.",
+            body: "I kept a shared list of questions and brought them to the next class. The instructor cleared most of them during the session.",
             authorUid: s2.uid,
             authorName: s2.name,
             authorRole: "student",
@@ -440,7 +484,7 @@ export function demoSeed() {
           },
           {
             id: demoUid("reply"),
-            body: "Wrap your handlers so every route returns one consistent JSON error shape. Happy to review your code in the next session.",
+            body: "Start with a clear test plan for each module and run simulations for normal and boundary cases. I can review your testbench in the next session.",
             authorUid: mentor.uid,
             authorName: mentor.name,
             authorRole: "mentor",
@@ -455,25 +499,25 @@ export function demoSeed() {
           participants: [s1.uid, mentor.uid],
           participantNames: { [s1.uid]: s1.name, [mentor.uid]: mentor.name },
           participantRoles: { [s1.uid]: "student", [mentor.uid]: "mentor" },
-          lastMessage: { text: "See you in tomorrow's session. Bring your questions!", fromUid: mentor.uid, at: iso(0) },
+          lastMessage: { text: "See you in tomorrow's VLSI session. Bring your questions!", fromUid: mentor.uid, at: iso(0) },
           unread: { [s1.uid]: 1, [mentor.uid]: 0 },
           createdAt: iso(-1)
         }
       ]);
       write(KEYS.messages, {
         [seedConvId]: [
-          { id: demoUid("msg"), convId: seedConvId, fromUid: s1.uid, fromName: s1.name, body: "Hi Rahul, could you guide me on the error handling part of my project?", at: iso(-1) },
-          { id: demoUid("msg"), convId: seedConvId, fromUid: mentor.uid, fromName: mentor.name, body: "Sure - share your project details and I will take a look.", at: iso(0) },
-          { id: demoUid("msg"), convId: seedConvId, fromUid: mentor.uid, fromName: mentor.name, body: "See you in tomorrow's session. Bring your questions!", at: iso(0) }
+          { id: demoUid("msg"), convId: seedConvId, fromUid: s1.uid, fromName: s1.name, body: "Hi Rahul, could you review my RTL testbench before the next class?", at: iso(-1) },
+          { id: demoUid("msg"), convId: seedConvId, fromUid: mentor.uid, fromName: mentor.name, body: "Sure - share the design and testbench files and I will take a look.", at: iso(0) },
+          { id: demoUid("msg"), convId: seedConvId, fromUid: mentor.uid, fromName: mentor.name, body: "See you in tomorrow's VLSI session. Bring your questions!", at: iso(0) }
         ]
       });
       write(KEYS.notifications, {
         [s1.uid]: [
-          { id: demoUid("n"), type: "chat", title: `New message from ${mentor.name}`, text: "See you in tomorrow's session. Bring your questions!", ref: { kind: "chat", convId: seedConvId }, fromUid: mentor.uid, read: false, at: iso(0) },
-          { id: demoUid("n"), type: "class", title: "New class scheduled: Git & CI Basics for Students", text: `${dateOnly(9)} at 15:00 · ${mentor.name}`, ref: { kind: "class", classId: "seed-git-ci" }, fromUid: null, read: true, at: iso(-1) }
+          { id: demoUid("n"), type: "chat", title: `New message from ${mentor.name}`, text: "See you in tomorrow's VLSI session. Bring your questions!", ref: { kind: "chat", convId: seedConvId }, fromUid: mentor.uid, read: false, at: iso(0) },
+          { id: demoUid("n"), type: "class", title: "New class scheduled: ASIC Design Flow Overview", text: `${dateOnly(9)} at 15:00 · ${mentor.name}`, ref: { kind: "class", classId: "seed-git-ci" }, fromUid: null, read: true, at: iso(-1) }
         ],
         [mentor.uid]: [
-          { id: demoUid("n"), type: "chat", title: `New message from ${s1.name}`, text: "Hi Rahul, could you guide me on the error handling part of my project?", ref: { kind: "chat", convId: seedConvId }, fromUid: s1.uid, read: false, at: iso(-1) }
+          { id: demoUid("n"), type: "chat", title: `New message from ${s1.name}`, text: "Hi Rahul, could you review my RTL testbench before the next class?", ref: { kind: "chat", convId: seedConvId }, fromUid: s1.uid, read: false, at: iso(-1) }
         ]
       });
       write(KEYS.paymentQrcodes, {
@@ -512,7 +556,7 @@ export async function demoSignIn({ email, password }) {
   await demoSeed();
   const users = read(KEYS.users, []);
   const user = users.find((u) => u.email.toLowerCase() === String(email).toLowerCase());
-  if (!user || user.passwordHash !== (await hashPassword(password))) {
+  if (!user || !(await verifyPassword(password, user.passwordHash))) {
     throw new Error("Invalid email or password.");
   }
   write(KEYS.session, { uid: user.uid });
@@ -522,6 +566,11 @@ export async function demoSignIn({ email, password }) {
 export async function demoSignUp({ name, email, password, role }) {
   await demoSeed();
   const users = read(KEYS.users, []);
+  if (read(KEYS.archivedStudents, []).some((record) =>
+    String(record.email || "").toLowerCase() === String(email).toLowerCase()
+  )) {
+    throw new Error("This account was permanently deleted. Contact the admin if you need access.");
+  }
   if (users.some((u) => u.email.toLowerCase() === String(email).toLowerCase())) {
     const err = new Error("An account with this email already exists.");
     err.code = "auth/email-already-in-use";
@@ -537,7 +586,6 @@ export async function demoSignUp({ name, email, password, role }) {
     createdAt: new Date().toISOString()
   };
   if (role === "student") {
-    user.offerLetter = null;
     user.internship = { status: "registered" };
   }
   users.push(user);
@@ -568,8 +616,191 @@ export function demoGetAllUsers() {
   return read(KEYS.users, []).map(publicUser);
 }
 
+export function demoCheckPhoneNumber(uid, phone, reserve = false) {
+  const normalizedPhone = normalizeIndianMobileNumber(phone);
+  if (!isValidMobileNumber(normalizedPhone)) {
+    const error = new Error("Enter a valid 10-digit Indian mobile number.");
+    error.code = "phone/invalid";
+    throw error;
+  }
+  const duplicateUser = read(KEYS.users, []).some((user) =>
+    user.uid !== uid
+    && normalizeIndianMobileNumber(user.phone) === normalizedPhone
+  );
+  const duplicateArchive = read(KEYS.archivedStudents, []).some((student) =>
+    student.originalUid !== uid
+    && normalizeIndianMobileNumber(student.phone) === normalizedPhone
+  );
+  if (duplicateUser || duplicateArchive) {
+    const error = new Error("This mobile number is already registered.");
+    error.code = "phone/already-in-use";
+    throw error;
+  }
+  if (reserve) demoUpdateUser(uid, { phone: normalizedPhone });
+  return { available: true, reserved: reserve };
+}
+
+export function demoGetArchivedStudents() {
+  return read(KEYS.archivedStudents, [])
+    .sort((a, b) => String(b.archivedAt || "").localeCompare(String(a.archivedAt || "")));
+}
+
+export function demoArchiveStudent(uid) {
+  const users = read(KEYS.users, []);
+  const student = users.find((user) => user.uid === uid);
+  if (!student || student.role !== "student") throw new Error("Learner account not found.");
+
+  const assignmentSubmissions = read(KEYS.assignmentSubmissions, [])
+    .filter((record) => record.uid === uid);
+  const projectSubmissions = read(KEYS.projectSubmissions, [])
+    .filter((record) => record.uid === uid);
+  const paymentSubmissions = read(KEYS.paymentSubmissions, {});
+  const paymentVerifications = read(KEYS.paymentVerifications, {});
+  const certificateNumber = student.internship?.certificate?.number;
+  const certificates = read(KEYS.certificates, []).filter((record) =>
+    record.studentUid === uid || (certificateNumber && record.number === certificateNumber)
+  );
+  const notifications = read(KEYS.notifications, {})[uid] || [];
+  const conversations = read(KEYS.conversations, [])
+    .filter((conversation) => (conversation.participants || []).includes(uid));
+  const allMessages = read(KEYS.messages, {});
+  const messages = Object.fromEntries(conversations
+    .filter((conversation) => allMessages[conversation.id])
+    .map((conversation) => [conversation.id, allMessages[conversation.id]]));
+  const posts = read(KEYS.posts, []).filter((post) => post.authorUid === uid);
+  const allReplies = read(KEYS.replies, {});
+  const replies = Object.fromEntries(Object.entries(allReplies)
+    .map(([postId, records]) => [
+      postId,
+      records.filter((reply) => reply.authorUid === uid || posts.some((post) => post.id === postId))
+    ])
+    .filter(([, records]) => records.length));
+  const profile = { ...student };
+  delete profile.passwordHash;
+  const archivedAt = new Date().toISOString();
+  const archive = {
+    ...profile,
+    uid,
+    originalUid: uid,
+    archivedAt,
+    archivedBy: "Demo Admin",
+    archiveStatus: "complete",
+    recordCounts: {
+      assignmentSubmissions: assignmentSubmissions.length,
+      projectSubmissions: projectSubmissions.length,
+      paymentSubmissions: paymentSubmissions[uid] ? 1 : 0,
+      paymentVerifications: paymentVerifications[uid] ? 1 : 0,
+      certificates: certificates.length,
+      notifications: notifications.length,
+      conversations: conversations.length,
+      messages: Object.values(messages).reduce((total, records) => total + records.length, 0),
+      posts: posts.length,
+      replies: Object.values(replies).reduce((total, records) => total + records.length, 0)
+    },
+    records: {
+      assignmentSubmissions,
+      projectSubmissions,
+      paymentSubmissions: paymentSubmissions[uid] ? [paymentSubmissions[uid]] : [],
+      paymentVerifications: paymentVerifications[uid] ? [paymentVerifications[uid]] : [],
+      certificates,
+      notifications,
+      conversations,
+      messages,
+      posts,
+      replies
+    }
+  };
+
+  write(KEYS.archivedStudents, [
+    archive,
+    ...read(KEYS.archivedStudents, []).filter((record) => record.originalUid !== uid)
+  ]);
+  write(KEYS.users, users.filter((user) => user.uid !== uid));
+  if (read(KEYS.session)?.uid === uid) localStorage.removeItem(KEYS.session);
+  return { deleted: true, recordCounts: archive.recordCounts };
+}
+
 export function demoGetClasses() {
   return read(KEYS.classes, []);
+}
+
+export function demoListAssignments() {
+  return read(KEYS.assignments, [])
+    .slice()
+    .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+}
+
+export function demoCreateAssignment(assignment) {
+  const assignments = read(KEYS.assignments, []);
+  const record = { ...assignment, id: demoUid("assignment"), createdAt: new Date().toISOString() };
+  assignments.push(record);
+  write(KEYS.assignments, assignments);
+  return record;
+}
+
+export function demoListAssignmentSubmissions(uid) {
+  const submissions = read(KEYS.assignmentSubmissions, []);
+  return submissions
+    .filter((submission) => !uid || submission.uid === uid)
+    .sort((a, b) => String(b.submittedAt).localeCompare(String(a.submittedAt)));
+}
+
+export function demoSubmitAssignment(submission) {
+  const submissions = read(KEYS.assignmentSubmissions, []);
+  const index = submissions.findIndex(
+    (item) => item.uid === submission.uid && item.assignmentId === submission.assignmentId
+  );
+  if (index >= 0 && submissions[index].grade !== null) {
+    throw new Error("This submission has already been graded.");
+  }
+  const record = {
+    ...submission,
+    id: index >= 0 ? submissions[index].id : demoUid("assignment-submission"),
+    submittedAt: new Date().toISOString(),
+    grade: index >= 0 ? submissions[index].grade : null,
+    feedback: index >= 0 ? submissions[index].feedback : ""
+  };
+  if (index >= 0) submissions[index] = record;
+  else submissions.push(record);
+  write(KEYS.assignmentSubmissions, submissions);
+  return record;
+}
+
+export function demoGradeAssignmentSubmission(id, grading) {
+  const submissions = read(KEYS.assignmentSubmissions, []);
+  const index = submissions.findIndex((item) => item.id === id);
+  if (index < 0) throw new Error("Assignment submission not found.");
+  submissions[index] = { ...submissions[index], ...grading };
+  write(KEYS.assignmentSubmissions, submissions);
+  return submissions[index];
+}
+
+export function demoListProjectSubmissions(uid) {
+  const submissions = read(KEYS.projectSubmissions, []);
+  return submissions
+    .filter((submission) => !uid || submission.uid === uid)
+    .sort((a, b) => String(b.submittedAt).localeCompare(String(a.submittedAt)));
+}
+
+export function demoSubmitProject(submission) {
+  const record = {
+    ...submission,
+    id: demoUid("project"),
+    submittedAt: new Date().toISOString(),
+    grade: null,
+    feedback: ""
+  };
+  write(KEYS.projectSubmissions, [...read(KEYS.projectSubmissions, []), record]);
+  return record;
+}
+
+export function demoGradeProjectSubmission(id, grading) {
+  const submissions = read(KEYS.projectSubmissions, []);
+  const index = submissions.findIndex((item) => item.id === id);
+  if (index < 0) throw new Error("Project submission not found.");
+  submissions[index] = { ...submissions[index], ...grading };
+  write(KEYS.projectSubmissions, submissions);
+  return submissions[index];
 }
 
 export function demoSaveClass(data) {
@@ -832,6 +1063,16 @@ export function demoAssignPaymentQrSlot(uid, enabledSlots) {
   return all[uid];
 }
 
+export function demoSavePaymentDraft(uid, draft) {
+  const all = read(KEYS.paymentSubmissions, {});
+  if (!all[uid]) throw new Error("Payment submission is not ready.");
+  if (all[uid].submittedAt) throw new Error("Payment details are locked after submission.");
+  all[uid] = { ...all[uid], ...draft };
+  write(KEYS.paymentSubmissions, all);
+  emitChange();
+  return all[uid];
+}
+
 export function demoSubmitPaymentDetails(uid, { payerName, payerBank, transactionRef, proofUrl }) {
   const all = read(KEYS.paymentSubmissions, {});
   if (!all[uid]) return null;
@@ -875,6 +1116,14 @@ export function demoGetPaymentSettings() {
 
 export function demoSetPaymentAccepting(accepting) {
   write(KEYS.paymentSettings, { accepting: Boolean(accepting), updatedAt: new Date().toISOString() });
+}
+
+export function demoGetRegistrationSettings() {
+  return read(KEYS.registrationSettings, { accepting: true });
+}
+
+export function demoSetRegistrationAccepting(accepting) {
+  write(KEYS.registrationSettings, { accepting: Boolean(accepting), updatedAt: new Date().toISOString() });
 }
 
 export function demoReset() {

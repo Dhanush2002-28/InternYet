@@ -15,9 +15,10 @@ import {
   where,
   writeBatch
 } from "firebase/firestore";
-import { db, isFirebaseConfigured } from "../firebase/app";
+import { auth, db, isFirebaseConfigured } from "../firebase/app";
 import * as demo from "./demo";
 import { newId } from "../utils/format";
+import { isValidMobileNumber, normalizeIndianMobileNumber } from "../utils/validators";
 
 function paymentCollection(name) {
   return collection(db, `payment_${name}`);
@@ -31,27 +32,240 @@ function paymentSettingsDocument() {
   return doc(paymentCollection("settings"), "settings");
 }
 
+function registrationSettingsDocument() {
+  return doc(db, "registration_settings", "settings");
+}
+
+function normalizeProfileEmail(profile) {
+  if (!profile) return profile;
+  return {
+    ...profile,
+    email: String(profile.email || "").trim().toLowerCase()
+  };
+}
+
 export async function getProfile(uid) {
-  if (!isFirebaseConfigured) return demo.demoGetUser(uid);
+  if (!isFirebaseConfigured) return normalizeProfileEmail(demo.demoGetUser(uid));
   const snap = await getDoc(doc(db, "users", uid));
-  return snap.exists() ? snap.data() : null;
+  return snap.exists() ? normalizeProfileEmail(snap.data()) : null;
+}
+
+export function subscribeProfile(uid, callback) {
+  if (!isFirebaseConfigured) {
+    return demo.demoSubscribe(
+      () => normalizeProfileEmail(demo.demoGetUser(uid)),
+      callback
+    );
+  }
+  return onSnapshot(
+    doc(db, "users", uid),
+    (snap) => callback(snap.exists() ? normalizeProfileEmail(snap.data()) : null),
+    (error) => console.error("Could not watch account status:", error)
+  );
 }
 
 export async function saveProfile(uid, patch) {
+  const normalizedPatch = { ...patch };
+  if (Object.prototype.hasOwnProperty.call(normalizedPatch, "email")) {
+    normalizedPatch.email = String(normalizedPatch.email || "").trim().toLowerCase();
+  }
   if (!isFirebaseConfigured) {
-    demo.demoUpdateUser(uid, patch);
+    const existing = demo.demoGetUser(uid);
+    if (
+      (existing?.registrationSubmittedAt || existing?.offerLetter)
+      && Object.keys(normalizedPatch).some((key) => key !== "photoURL")
+    ) {
+      throw new Error("Registration details are locked after submission.");
+    }
+    demo.demoUpdateUser(uid, normalizedPatch);
     return;
   }
   const ref = doc(db, "users", uid);
   const snap = await getDoc(ref);
-  if (snap.exists()) await updateDoc(ref, patch);
-  else await setDoc(ref, { uid, role: "student", createdAt: new Date().toISOString(), ...patch });
+  if (snap.exists()) {
+    if (
+      (snap.data().registrationSubmittedAt || snap.data().offerLetter)
+      && Object.keys(normalizedPatch).some((key) => key !== "photoURL")
+    ) {
+      throw new Error("Registration details are locked after submission.");
+    }
+    await updateDoc(ref, normalizedPatch);
+  } else {
+    await setDoc(ref, { uid, role: "student", createdAt: new Date().toISOString(), ...normalizedPatch });
+  }
+}
+
+export async function checkPhoneNumber(phone, { reserve = false } = {}) {
+  const normalizedPhone = normalizeIndianMobileNumber(phone);
+  if (!isValidMobileNumber(normalizedPhone)) {
+    const error = new Error("Enter a valid 10-digit Indian mobile number.");
+    error.code = "phone/invalid";
+    throw error;
+  }
+  if (!isFirebaseConfigured) {
+    const currentUser = demo.demoCurrentUser();
+    if (!currentUser) throw new Error("Sign in before checking the mobile number.");
+    return demo.demoCheckPhoneNumber(currentUser.uid, normalizedPhone, reserve);
+  }
+  if (!auth?.currentUser) {
+    throw new Error("Sign in before checking the mobile number.");
+  }
+
+  const idToken = await auth.currentUser.getIdToken();
+  const response = await fetch("/api/phone/check", {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      authorization: `Bearer ${idToken}`
+    },
+    body: JSON.stringify({ phone: normalizedPhone, reserve })
+  });
+  let data = null;
+  try {
+    data = await response.json();
+  } catch {
+    data = null;
+  }
+  if (!response.ok) {
+    const error = new Error(
+      data?.error
+      || `The mobile-number check is unavailable (HTTP ${response.status}). Use Vercel locally or contact the admin.`
+    );
+    error.code = data?.code || "phone/check-failed";
+    throw error;
+  }
+  if (data?.available !== true || (reserve && data.reserved !== true)) {
+    const error = new Error(
+      "The mobile-number check service is unavailable. Use Vercel locally or contact the admin."
+    );
+    error.code = "phone/check-failed";
+    throw error;
+  }
+  return true;
+}
+
+function sortNewest(items, field) {
+  return items.sort((a, b) => String(b[field] || "").localeCompare(String(a[field] || "")));
+}
+
+export async function listAssignments() {
+  if (!isFirebaseConfigured) return demo.demoListAssignments();
+  const snap = await getDocs(collection(db, "assignments"));
+  return sortNewest(snap.docs.map((d) => ({ id: d.id, ...d.data() })), "createdAt");
+}
+
+export function subscribeAssignments(callback) {
+  if (!isFirebaseConfigured) return demo.demoSubscribe(demo.demoListAssignments, callback);
+  return onSnapshot(collection(db, "assignments"), (snap) =>
+    callback(sortNewest(snap.docs.map((d) => ({ id: d.id, ...d.data() })), "createdAt"))
+  );
+}
+
+export async function createAssignment({ title, description, dueDate, createdBy, createdByName }) {
+  const assignment = {
+    title: String(title || "").trim(),
+    description: String(description || "").trim(),
+    dueDate: dueDate || "",
+    createdBy,
+    createdByName: String(createdByName || "Mentor"),
+    createdAt: new Date().toISOString()
+  };
+  if (!isFirebaseConfigured) return demo.demoCreateAssignment(assignment);
+  const ref = await addDoc(collection(db, "assignments"), assignment);
+  return { id: ref.id, ...assignment };
+}
+
+export function subscribeAssignmentSubmissions(uid, callback) {
+  if (!isFirebaseConfigured) {
+    return demo.demoSubscribe(() => demo.demoListAssignmentSubmissions(uid), callback);
+  }
+  const submissions = collection(db, "assignment_submissions");
+  const source = uid ? query(submissions, where("uid", "==", uid)) : submissions;
+  return onSnapshot(source, (snap) =>
+    callback(sortNewest(snap.docs.map((d) => ({ id: d.id, ...d.data() })), "submittedAt"))
+  );
+}
+
+export async function submitAssignment({ assignmentId, assignmentTitle, uid, studentName, response, submissionUrl }) {
+  const submission = {
+    assignmentId,
+    assignmentTitle,
+    uid,
+    studentName,
+    response: String(response || "").trim(),
+    submissionUrl: String(submissionUrl || "").trim(),
+    submittedAt: new Date().toISOString()
+  };
+  if (!isFirebaseConfigured) return demo.demoSubmitAssignment(submission);
+  const id = `${assignmentId}_${uid}`;
+  const ref = doc(db, "assignment_submissions", id);
+  await setDoc(ref, {
+    ...submission,
+    grade: null,
+    feedback: ""
+  });
+  return { id, ...submission };
+}
+
+export async function gradeAssignmentSubmission(id, grade, feedback, gradedBy) {
+  const grading = {
+    grade: Number(grade),
+    feedback: String(feedback || "").trim(),
+    gradedAt: new Date().toISOString(),
+    gradedBy
+  };
+  if (!isFirebaseConfigured) return demo.demoGradeAssignmentSubmission(id, grading);
+  await updateDoc(doc(db, "assignment_submissions", id), grading);
+}
+
+export function subscribeProjectSubmissions(uid, callback) {
+  if (!isFirebaseConfigured) {
+    return demo.demoSubscribe(() => demo.demoListProjectSubmissions(uid), callback);
+  }
+  const submissions = collection(db, "project_submissions");
+  const source = uid ? query(submissions, where("uid", "==", uid)) : submissions;
+  return onSnapshot(source, (snap) =>
+    callback(sortNewest(snap.docs.map((d) => ({ id: d.id, ...d.data() })), "submittedAt"))
+  );
+}
+
+export async function submitProject({ uid, studentName, title, description, submissionUrl }) {
+  const submission = {
+    uid,
+    studentName,
+    title: String(title || "").trim(),
+    description: String(description || "").trim(),
+    submissionUrl: String(submissionUrl || "").trim(),
+    submittedAt: new Date().toISOString(),
+    grade: null,
+    feedback: ""
+  };
+  if (!isFirebaseConfigured) return demo.demoSubmitProject(submission);
+  const ref = await addDoc(collection(db, "project_submissions"), submission);
+  return { id: ref.id, ...submission };
+}
+
+export async function gradeProjectSubmission(id, grade, feedback, gradedBy) {
+  const grading = {
+    grade: Number(grade),
+    feedback: String(feedback || "").trim(),
+    gradedAt: new Date().toISOString(),
+    gradedBy
+  };
+  if (!isFirebaseConfigured) return demo.demoGradeProjectSubmission(id, grading);
+  await updateDoc(doc(db, "project_submissions", id), grading);
 }
 
 export async function getAllUsers() {
-  if (!isFirebaseConfigured) return demo.demoGetAllUsers();
+  if (!isFirebaseConfigured) {
+    return demo.demoGetAllUsers()
+      .filter((user) => user.accountStatus !== "deleted")
+      .map(normalizeProfileEmail);
+  }
   const snap = await getDocs(collection(db, "users"));
-  return snap.docs.map((d) => d.data());
+  return snap.docs
+    .map((d) => normalizeProfileEmail(d.data()))
+    .filter((user) => user.accountStatus !== "deleted");
 }
 
 export async function getUsersByRole(role) {
@@ -59,6 +273,128 @@ export async function getUsersByRole(role) {
   return all
     .filter((u) => u.role === role)
     .sort((a, b) => String(a.name || "").localeCompare(String(b.name || "")));
+}
+
+export async function updateStudentProfile(uid, patch) {
+  const normalizedPatch = { ...patch };
+  if (Object.prototype.hasOwnProperty.call(normalizedPatch, "email")) {
+    normalizedPatch.email = String(normalizedPatch.email || "").trim().toLowerCase();
+  }
+  if (!isFirebaseConfigured) {
+    demo.demoUpdateUser(uid, normalizedPatch);
+    return;
+  }
+  await updateDoc(doc(db, "users", uid), normalizedPatch);
+}
+
+export async function setStudentAccountStatus(uid, accountStatus, updatedBy) {
+  const patch = {
+    accountStatus,
+    accountStatusUpdatedAt: new Date().toISOString(),
+    accountStatusUpdatedBy: String(updatedBy || "Admin")
+  };
+  if (!isFirebaseConfigured) {
+    demo.demoUpdateUser(uid, patch);
+    return;
+  }
+  await updateDoc(doc(db, "users", uid), patch);
+}
+
+export async function getArchivedStudents() {
+  if (!isFirebaseConfigured) return demo.demoGetArchivedStudents();
+  const snap = await getDocs(collection(db, "archived_students"));
+  return sortNewest(snap.docs.map((item) => item.data()), "archivedAt");
+}
+
+export async function getArchivedStudentDetails(uid) {
+  if (!isFirebaseConfigured) {
+    const archived = demo.demoGetArchivedStudents().find((item) => item.originalUid === uid);
+    if (!archived) throw new Error("Archived learner record not found.");
+    return archived.records || {};
+  }
+
+  const archivePath = ["archived_students", uid];
+  const rootRef = doc(db, ...archivePath);
+  const rootSnapshot = await getDoc(rootRef);
+  if (!rootSnapshot.exists()) throw new Error("Archived learner record not found.");
+
+  async function list(path) {
+    const snapshot = await getDocs(collection(db, ...path));
+    return snapshot.docs.map((item) => ({ id: item.id, ...item.data() }));
+  }
+
+  const [
+    assignmentSubmissions,
+    projectSubmissions,
+    paymentSubmissions,
+    paymentVerifications,
+    certificates,
+    notifications,
+    replies,
+    conversationDocs,
+    postDocs
+  ] = await Promise.all([
+    list([...archivePath, "assignment_submissions"]),
+    list([...archivePath, "project_submissions"]),
+    list([...archivePath, "payment_submissions"]),
+    list([...archivePath, "payment_verifications"]),
+    list([...archivePath, "certificates"]),
+    list([...archivePath, "notifications"]),
+    list([...archivePath, "replies"]),
+    list([...archivePath, "conversations"]),
+    list([...archivePath, "posts"])
+  ]);
+  const conversations = await Promise.all(conversationDocs.map(async (conversation) => ({
+    ...conversation,
+    messages: await list([...archivePath, "conversations", conversation.id, "messages"])
+  })));
+  const posts = await Promise.all(postDocs.map(async (post) => ({
+    ...post,
+    replies: await list([...archivePath, "posts", post.id, "replies"])
+  })));
+
+  return {
+    assignmentSubmissions,
+    projectSubmissions,
+    paymentSubmissions,
+    paymentVerifications,
+    certificates,
+    notifications,
+    conversations,
+    posts,
+    replies
+  };
+}
+
+export async function permanentlyDeleteStudent(uid) {
+  if (!isFirebaseConfigured) return demo.demoArchiveStudent(uid);
+  if (!auth?.currentUser) throw new Error("An administrator must be signed in.");
+
+  const idToken = await auth.currentUser.getIdToken();
+  const response = await fetch("/api/admin/delete-student", {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      authorization: `Bearer ${idToken}`
+    },
+    body: JSON.stringify({ uid })
+  });
+  let data = null;
+  try {
+    data = await response.json();
+  } catch {
+    data = null;
+  }
+  if (!response.ok) {
+    throw new Error(
+      data?.error
+      || `The account deletion service is unavailable (HTTP ${response.status}). Use Vercel locally or deploy the server endpoint.`
+    );
+  }
+  if (data?.deleted !== true) {
+    throw new Error("The deletion service returned an invalid response.");
+  }
+  return data;
 }
 
 export async function getClasses() {
@@ -96,19 +432,21 @@ export async function getApprovedMentors() {
 }
 
 export async function saveApprovedMentor(email, data) {
+  const normalizedEmail = String(email || "").trim().toLowerCase();
   if (!isFirebaseConfigured) {
-    demo.demoSaveApprovedMentor({ email, ...data });
+    demo.demoSaveApprovedMentor({ email: normalizedEmail, ...data });
     return;
   }
-  await setDoc(doc(db, "approvedMentors", email), data);
+  await setDoc(doc(db, "approvedMentors", normalizedEmail), data);
 }
 
 export async function deleteApprovedMentor(email) {
+  const normalizedEmail = String(email || "").trim().toLowerCase();
   if (!isFirebaseConfigured) {
-    demo.demoDeleteApprovedMentor(email);
+    demo.demoDeleteApprovedMentor(normalizedEmail);
     return;
   }
-  await deleteDoc(doc(db, "approvedMentors", email));
+  await deleteDoc(doc(db, "approvedMentors", normalizedEmail));
 }
 
 export function normalizeCertificateNumber(value) {
@@ -144,6 +482,7 @@ export async function issueCertificateForStudent(studentUid, { studentName, prog
     const number = await demo.demoNextCertificateNumber();
     const certificate = {
       number,
+      studentUid,
       studentName,
       program,
       completedAt: issuedAt,
@@ -190,6 +529,7 @@ export async function issueCertificateForStudent(studentUid, { studentName, prog
 
     const certificate = {
       number: certificateRef.id,
+      studentUid,
       studentName,
       program,
       completedAt: issuedAt,
@@ -617,6 +957,22 @@ export async function assignPaymentQrSlot(uid, enabledSlots) {
   return snap.exists() ? snap.data() : null;
 }
 
+export async function savePaymentDraft(uid, { payerName, payerBank, transactionRef, proofUrl }) {
+  const draft = {
+    payerName: String(payerName || "").trim(),
+    payerBank: String(payerBank || "").trim(),
+    transactionRef: String(transactionRef || "").trim(),
+    proofUrl: String(proofUrl || "")
+  };
+  if (!isFirebaseConfigured) return demo.demoSavePaymentDraft(uid, draft);
+  const ref = paymentSubdocument("submissions", uid);
+  const snap = await getDoc(ref);
+  if (!snap.exists()) throw new Error("Payment submission is not ready.");
+  if (snap.data().submittedAt) throw new Error("Payment details are locked after submission.");
+  await updateDoc(ref, draft);
+  return { ...snap.data(), ...draft };
+}
+
 export async function submitPaymentDetails(uid, { payerName, payerBank, transactionRef, proofUrl }) {
   if (!isFirebaseConfigured) {
     return demo.demoSubmitPaymentDetails(uid, { payerName, payerBank, transactionRef, proofUrl });
@@ -694,6 +1050,29 @@ export function subscribePaymentSettings(callback) {
     return demo.demoSubscribe(() => demo.demoGetPaymentSettings(), callback);
   }
   return onSnapshot(paymentSettingsDocument(), (snap) =>
+    callback(snap.exists() ? snap.data() : { accepting: true })
+  );
+}
+
+export async function getRegistrationSettings() {
+  if (!isFirebaseConfigured) return demo.demoGetRegistrationSettings();
+  const snap = await getDoc(registrationSettingsDocument());
+  return snap.exists() ? snap.data() : { accepting: true };
+}
+
+export async function setRegistrationAccepting(accepting) {
+  if (!isFirebaseConfigured) return demo.demoSetRegistrationAccepting(accepting);
+  await setDoc(registrationSettingsDocument(), {
+    accepting: Boolean(accepting),
+    updatedAt: new Date().toISOString()
+  });
+}
+
+export function subscribeRegistrationSettings(callback) {
+  if (!isFirebaseConfigured) {
+    return demo.demoSubscribe(() => demo.demoGetRegistrationSettings(), callback);
+  }
+  return onSnapshot(registrationSettingsDocument(), (snap) =>
     callback(snap.exists() ? snap.data() : { accepting: true })
   );
 }

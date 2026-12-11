@@ -15,9 +15,11 @@ import EmptyState from "../../components/EmptyState";
 import { sendPaymentConfirmationEmail } from "../../services/emailService";
 import { FullPageLoader } from "../../components/FullPageLoader";
 import { formatDate, initials } from "../../utils/format";
+import { organization } from "../../config/organization";
 
 const ACCEPTED_TYPES = ["image/png", "image/jpeg", "image/webp"];
 const MAX_QR_SIDE = 512;
+const MAX_QR_BYTES = 2 * 1024 * 1024;
 
 function slotNumber(slotId) {
   return String(slotId).replace("qr-", "");
@@ -125,6 +127,10 @@ export default function AdminPayment() {
       setQrError("Please upload a PNG, JPEG or WebP image.");
       return;
     }
+    if (file.size > MAX_QR_BYTES) {
+      setQrError("QR image must be 2 MB or smaller.");
+      return;
+    }
     setQrError("");
     readImageAsDataUrl(file, MAX_QR_SIDE)
       .then(setNewFile)
@@ -202,16 +208,12 @@ export default function AdminPayment() {
       const fresh = await loadVerifications(submissions || []);
       setVerifications(fresh);
       try {
-        const result = await sendPaymentConfirmationEmail(
+        await sendPaymentConfirmationEmail(
           { name: sub.name, email: sub.email },
           sub,
           fresh[sub.uid]
         );
-        setNotice(
-          result?.skipped
-            ? "Payment verified. (Emails are not configured yet, so nothing was sent.)"
-            : "Payment verified. Confirmation email sent to the student."
-        );
+        setNotice("Payment verified. Confirmation email sent to the student.");
       } catch (emailErr) {
         console.error(emailErr);
         setNotice("Payment verified. The confirmation email could not be sent.");
@@ -232,6 +234,30 @@ export default function AdminPayment() {
   const activeCount = qrList.filter((id) => qrcodes[id].enabled !== false).length;
   const submittedCount = submissions.filter((sub) => sub.status === "submitted").length;
   const verifiedCount = Object.keys(verifications).length;
+  const fee = Number(organization.fee || 0);
+  const verifiedAmount = verifiedCount * fee;
+  const awaitingCount = submissions.filter(
+    (sub) => sub.status === "submitted" && !verifications[sub.uid]
+  ).length;
+  const awaitingAmount = awaitingCount * fee;
+  const monthStats = Array.from({ length: 6 }, (_, index) => {
+    const date = new Date();
+    date.setDate(1);
+    date.setMonth(date.getMonth() - (5 - index));
+    const key = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`;
+    const count = Object.values(verifications).filter((verification) => {
+      const verifiedAt = new Date(verification.verifiedAt || "");
+      if (Number.isNaN(verifiedAt.getTime())) return false;
+      const verifiedMonth = `${verifiedAt.getFullYear()}-${String(verifiedAt.getMonth() + 1).padStart(2, "0")}`;
+      return verifiedMonth === key;
+    }).length;
+    return {
+      key,
+      label: date.toLocaleString("en-IN", { month: "short", year: "2-digit" }),
+      count
+    };
+  });
+  const maxMonthlyCount = Math.max(1, ...monthStats.map((month) => month.count));
 
   return (
     <div>
@@ -267,6 +293,40 @@ export default function AdminPayment() {
 
       {qrError && <div className="notice notice-error">{qrError}</div>}
       {notice && <div className="notice notice-success">{notice}</div>}
+
+      <div className="grid grid-3">
+        <div className="stat-card">
+          <span className="stat-label">Verified payments</span>
+          <span className="stat-value">{verifiedCount}</span>
+          <p className="hint">₹{verifiedAmount.toLocaleString("en-IN")} at the current course fee</p>
+        </div>
+        <div className="stat-card">
+          <span className="stat-label">Awaiting verification</span>
+          <span className="stat-value">{awaitingCount}</span>
+          <p className="hint">₹{awaitingAmount.toLocaleString("en-IN")} pending review</p>
+        </div>
+        <div className="stat-card">
+          <span className="stat-label">Payment-tracked learners</span>
+          <span className="stat-value">{submissions.length}</span>
+          <p className="hint">{submittedCount} submitted payment details</p>
+        </div>
+      </div>
+
+      <div className="card payment-analytics-card">
+        <p className="card-title">Verified payments by month</p>
+        <p className="hint">Counts use the date each payment was marked verified.</p>
+        <div className="payment-analytics-bars">
+          {monthStats.map((month) => (
+            <div className="payment-analytics-row" key={month.key}>
+              <span>{month.label}</span>
+              <div className="payment-analytics-track">
+                <span style={{ width: `${(month.count / maxMonthlyCount) * 100}%` }} />
+              </div>
+              <strong>{month.count}</strong>
+            </div>
+          ))}
+        </div>
+      </div>
 
       <div className="card">
         <p className="card-title">UPI QR codes</p>

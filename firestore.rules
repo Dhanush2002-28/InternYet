@@ -9,6 +9,8 @@ service cloud.firestore {
     function myRole() {
       return isSignedIn()
         && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('accountStatus', 'active') != 'inactive'
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('accountStatus', 'active') != 'deleted'
         ? get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('role', 'none')
         : 'none';
     }
@@ -37,6 +39,84 @@ service cloud.firestore {
         || get(/databases/$(database)/documents/payment_settings/settings).data.get('accepting', true) != false;
     }
 
+    function registrationAccepting() {
+      return !exists(/databases/$(database)/documents/registration_settings/settings)
+        || get(/databases/$(database)/documents/registration_settings/settings).data.get('accepting', true) != false;
+    }
+
+    function hasGoogleProvider() {
+      return request.auth.token.email_verified == true
+        && (
+          request.auth.token.firebase.get('sign_in_provider', '') == 'google.com'
+          || request.auth.token.firebase.get('identities', {}).keys().hasAny(['google.com'])
+        );
+    }
+
+    function hasPhoneClaim(data) {
+      return data.get('phone', '') is string
+        && exists(/databases/$(database)/documents/phone_number_claims/$(data.phone))
+        && get(/databases/$(database)/documents/phone_number_claims/$(data.phone)).data.get('uid', '') == request.auth.uid;
+    }
+
+    function validScore(type, score) {
+      return (type == 'CGPA' && score is number && score >= 0 && score <= 10)
+        || (type == 'Percentage' && score is number && score >= 0 && score <= 100);
+    }
+
+    function validSubmissionLink(value) {
+      return value is string
+        && value.size() <= 2000
+        && (value == '' || value.matches('^https://[^ ]+$'));
+    }
+
+    function validStudentEnrollment(data) {
+      return data.get('title', '') in ['Mr.', 'Mrs.', 'Ms.']
+        && data.get('name', '') is string
+        && data.name.size() >= 2
+        && data.name.size() <= 80
+        && data.get('email', '') is string
+        && data.email.matches('^[a-z0-9._%+-]+@[a-z0-9.-]+[.][a-z]{2,}$')
+        && data.get('phone', '') is string
+        && data.phone.matches('^[+][9][1][6-9][0-9]{9}$')
+        && data.get('address', '') is string
+        && data.address.size() <= 250
+        && data.get('degree', '') in [
+          'B.Tech', 'B.E', 'B.Sc', 'M.Sc', 'M.Tech', 'MCA', 'BCA', 'BBA', 'MBA', 'MBA (Analytics)', 'Other'
+        ]
+        && (data.degree != 'Other' || (
+          data.get('degreeOther', '') is string && data.degreeOther.size() > 0 && data.degreeOther.size() <= 100
+        ))
+        && data.get('branch', '') is string
+        && data.branch.size() <= 100
+        && data.get('university', '') is string
+        && data.university.size() > 0
+        && data.university.size() <= 120
+        && data.get('graduationYear', 0) is int
+        && data.graduationYear >= 1950
+        && data.graduationYear <= 2100
+        && validScore(data.get('scoreType', ''), data.get('score', -1))
+        && (
+          data.get('previousDegree', '') == ''
+          || (
+            data.previousDegree in [
+              'B.Tech', 'B.E', 'B.Sc', 'M.Sc', 'M.Tech', 'MCA', 'BCA', 'BBA', 'MBA', 'MBA (Analytics)', 'Other'
+            ]
+            && (data.previousDegree != 'Other' || (
+              data.get('previousDegreeOther', '') is string
+              && data.previousDegreeOther.size() > 0
+              && data.previousDegreeOther.size() <= 100
+            ))
+            && data.get('previousUniversity', '') is string
+            && data.previousUniversity.size() > 0
+            && data.previousUniversity.size() <= 120
+            && data.get('previousGraduationYear', 0) is int
+            && data.previousGraduationYear >= 1950
+            && data.previousGraduationYear <= data.graduationYear
+            && validScore(data.get('previousScoreType', ''), data.get('previousScore', -1))
+          )
+        );
+    }
+
     match /users/{uid} {
       allow get: if isSignedIn() && (uid == request.auth.uid || isMentorOrAdmin());
       allow list: if isSignedIn() && isMentorOrAdmin();
@@ -45,9 +125,11 @@ service cloud.firestore {
         && (
           request.resource.data.role == 'student'
           && request.resource.data.uid == request.auth.uid
-          && request.resource.data.keys().hasOnly(['uid', 'role', 'name', 'email', 'phone', 'photoURL', 'createdAt', 'offerLetter', 'internship'])
-          && request.resource.data.offerLetter == null
+          && request.resource.data.keys().hasOnly(['uid', 'role', 'name', 'email', 'phone', 'photoURL', 'createdAt', 'internship'])
           && request.resource.data.internship.status == 'registered'
+          && registrationAccepting()
+          && hasGoogleProvider()
+          && !exists(/databases/$(database)/documents/deleted_student_emails/$(request.auth.token.email))
           || (request.resource.data.role == 'mentor'
               && exists(/databases/$(database)/documents/approvedMentors/$(request.auth.token.email)))
           || (request.resource.data.role == 'admin'
@@ -55,13 +137,29 @@ service cloud.firestore {
         );
       allow update: if isSignedIn() && (
         // Student self-service: own profile fields only. Role, uid and createdAt are
-        // immutable; internship may be set once (to in-progress) before a mentor has;
-        // offerLetter may be written once at first profile completion.
+        // immutable; internship and registrationSubmittedAt may be set once on completion.
         (uid == request.auth.uid
+          && myRole() == 'student'
           && resource.data.role == 'student'
           && request.resource.data.role == 'student'
           && request.resource.data.uid == request.auth.uid
           && request.resource.data.diff(resource.data).affectedKeys().hasAny(['role', 'uid', 'createdAt']) == false
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'name', 'email', 'phone', 'photoURL', 'title', 'dob', 'address',
+            'degree', 'degreeOther', 'branch', 'university', 'graduationYear', 'scoreType', 'score',
+            'previousDegree', 'previousDegreeOther', 'previousBranch', 'previousUniversity', 'previousGraduationYear',
+            'previousScoreType', 'previousScore', 'registrationSubmittedAt', 'internship'
+          ])
+          && (
+            !request.resource.data.diff(resource.data).affectedKeys().hasAny(['photoURL'])
+            || request.resource.data.photoURL == null
+            || (request.resource.data.photoURL is string && request.resource.data.photoURL.size() <= 500000)
+          )
+          && (
+            (resource.data.get('registrationSubmittedAt', null) == null
+              && resource.data.get('offerLetter', null) == null)
+            || request.resource.data.diff(resource.data).affectedKeys().hasOnly(['photoURL'])
+          )
           && (
             request.resource.data.diff(resource.data).affectedKeys().hasAny(['internship']) == false
             || (
@@ -74,11 +172,35 @@ service cloud.firestore {
           )
           && (
             request.resource.data.diff(resource.data).affectedKeys().hasAny(['offerLetter']) == false
-            || resource.data.offerLetter == null
+            && (
+              request.resource.data.diff(resource.data).affectedKeys().hasAny(['registrationSubmittedAt']) == false
+              || (resource.data.get('registrationSubmittedAt', null) == null
+              && request.resource.data.registrationSubmittedAt is string
+              && request.resource.data.registrationSubmittedAt.size() > 0
+              && validStudentEnrollment(request.resource.data)
+              && hasPhoneClaim(request.resource.data)
+              && hasGoogleProvider()
+              && registrationAccepting())
+            )
           )
         )
         // Mentors/admins: may only write the internship block on student records
         // (completion, certificate issue/revoke). Roles are immutable by the app.
+        || (isSignedIn()
+          && myRole() == 'admin'
+          && resource.data.role == 'student'
+          && request.resource.data.role == 'student'
+          && request.resource.data.uid == uid
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'title', 'name', 'email', 'phone', 'photoURL', 'dob', 'address',
+            'degree', 'degreeOther', 'branch', 'university', 'graduationYear', 'scoreType', 'score',
+            'previousDegree', 'previousDegreeOther', 'previousBranch', 'previousUniversity', 'previousGraduationYear',
+            'previousScoreType', 'previousScore',
+            'accountStatus', 'accountStatusUpdatedAt', 'accountStatusUpdatedBy'
+          ])
+          && request.resource.data.get('accountStatus', 'active') in ['active', 'inactive']
+          && request.resource.data.get('accountStatusUpdatedAt', '') is string
+          && request.resource.data.get('accountStatusUpdatedBy', '') is string)
         || (isMentorOrAdmin()
           && resource.data.role == 'student'
           && request.resource.data.role == 'student'
@@ -95,9 +217,115 @@ service cloud.firestore {
       }
     }
 
+    match /archived_students/{uid} {
+      allow get, list: if isSignedIn() && myRole() == 'admin';
+      allow write: if false;
+
+      match /{collectionName}/{document=**} {
+        allow read: if isSignedIn() && myRole() == 'admin';
+        allow write: if false;
+      }
+    }
+
+    match /deleted_student_emails/{email} {
+      allow get: if isSignedIn()
+        && (request.auth.token.email == email || myRole() == 'admin');
+      allow list: if isSignedIn() && myRole() == 'admin';
+      allow write: if false;
+    }
+
     match /classes/{id} {
       allow get, list: if canAccessPaidContent();
       allow create, update, delete: if isSignedIn() && isMentorOrAdmin();
+    }
+
+    match /assignments/{assignmentId} {
+      allow get, list: if isSignedIn() && (myRole() == 'student' || isMentorOrAdmin());
+      allow create: if isSignedIn()
+        && isMentorOrAdmin()
+        && request.resource.data.keys().hasOnly(['title', 'description', 'dueDate', 'createdBy', 'createdByName', 'createdAt'])
+        && request.resource.data.createdBy == myUid()
+        && request.resource.data.title is string
+        && request.resource.data.title.size() > 0
+        && request.resource.data.title.size() <= 120
+        && request.resource.data.description is string
+        && request.resource.data.description.size() > 0
+        && request.resource.data.description.size() <= 5000;
+      allow update, delete: if isSignedIn() && isMentorOrAdmin();
+    }
+
+    match /assignment_submissions/{submissionId} {
+      allow get, list: if isSignedIn()
+        && (resource.data.uid == myUid() && myRole() == 'student' || isMentorOrAdmin());
+      allow create: if isSignedIn()
+        && myRole() == 'student'
+        && request.resource.data.uid == myUid()
+        && request.resource.data.keys().hasOnly([
+          'assignmentId', 'assignmentTitle', 'uid', 'studentName', 'response', 'submissionUrl',
+          'submittedAt', 'grade', 'feedback'
+        ])
+        && request.resource.data.assignmentId is string
+        && exists(/databases/$(database)/documents/assignments/$(request.resource.data.assignmentId))
+        && get(/databases/$(database)/documents/assignments/$(request.resource.data.assignmentId)).data.title
+          == request.resource.data.assignmentTitle
+        && request.resource.data.studentName
+          == get(/databases/$(database)/documents/users/$(myUid())).data.get('name', '')
+        && request.resource.data.response is string
+        && request.resource.data.response.size() <= 10000
+        && validSubmissionLink(request.resource.data.submissionUrl)
+        && request.resource.data.grade == null
+        && request.resource.data.feedback == '';
+      allow update: if isSignedIn()
+        && (
+          (myRole() == 'student'
+            && resource.data.uid == myUid()
+            && resource.data.grade == null
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['response', 'submissionUrl', 'submittedAt'])
+            && request.resource.data.response is string
+            && request.resource.data.response.size() <= 10000
+            && validSubmissionLink(request.resource.data.submissionUrl))
+          || (isMentorOrAdmin()
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['grade', 'feedback', 'gradedAt', 'gradedBy'])
+            && request.resource.data.grade is number
+            && request.resource.data.grade >= 0
+            && request.resource.data.grade <= 100
+            && request.resource.data.feedback is string
+            && request.resource.data.feedback.size() <= 2000
+            && request.resource.data.gradedBy == myUid())
+        );
+      allow delete: if false;
+    }
+
+    match /project_submissions/{submissionId} {
+      allow get, list: if isSignedIn()
+        && (resource.data.uid == myUid() && myRole() == 'student' || isMentorOrAdmin());
+      allow create: if isSignedIn()
+        && myRole() == 'student'
+        && request.resource.data.uid == myUid()
+        && request.resource.data.studentName
+          == get(/databases/$(database)/documents/users/$(myUid())).data.get('name', '')
+        && request.resource.data.keys().hasOnly([
+          'uid', 'studentName', 'title', 'description', 'submissionUrl', 'submittedAt', 'grade', 'feedback'
+        ])
+        && request.resource.data.title is string
+        && request.resource.data.title.size() > 0
+        && request.resource.data.title.size() <= 120
+        && request.resource.data.description is string
+        && request.resource.data.description.size() > 0
+        && request.resource.data.description.size() <= 10000
+        && validSubmissionLink(request.resource.data.submissionUrl)
+        && request.resource.data.grade == null
+        && request.resource.data.feedback == '';
+      allow update: if isSignedIn()
+        && isMentorOrAdmin()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['grade', 'feedback', 'gradedAt', 'gradedBy'])
+        && request.resource.data.grade is number
+        && request.resource.data.grade >= 0
+        && request.resource.data.grade <= 100
+        && request.resource.data.feedback is string
+        && request.resource.data.feedback.size() <= 2000
+        && request.resource.data.gradedBy == myUid();
+      allow delete: if false;
     }
 
     match /approvedMentors/{email} {
@@ -162,7 +390,14 @@ service cloud.firestore {
 
     match /payment_qrcodes/{slot} {
       allow read: if isSignedIn();
-      allow write: if isSignedIn() && myRole() == 'admin';
+      allow create, update: if isSignedIn()
+        && myRole() == 'admin'
+        && request.resource.data.keys().hasOnly(['enabled', 'imageUrl', 'upiId'])
+        && (!request.resource.data.keys().hasAny(['imageUrl']) || request.resource.data.imageUrl is string)
+        && (!request.resource.data.keys().hasAny(['imageUrl']) || request.resource.data.imageUrl.size() <= 1048576)
+        && (!request.resource.data.keys().hasAny(['upiId']) || request.resource.data.upiId is string)
+        && (!request.resource.data.keys().hasAny(['upiId']) || request.resource.data.upiId.size() <= 200);
+      allow delete: if isSignedIn() && myRole() == 'admin';
     }
 
     match /payment_counters/{key} {
@@ -175,21 +410,77 @@ service cloud.firestore {
       allow write: if isSignedIn() && myRole() == 'admin';
     }
 
+    match /registration_settings/{id} {
+      allow read: if true;
+      allow write: if isSignedIn() && myRole() == 'admin';
+    }
+
     match /payment_submissions/{uid} {
-      allow read: if isSignedIn() && (uid == request.auth.uid || isMentorOrAdmin());
+      allow read: if isSignedIn()
+        && (uid == request.auth.uid && myRole() == 'student' || isMentorOrAdmin());
       allow create: if isSignedIn()
         && uid == request.auth.uid
+        && myRole() == 'student'
+        && (
+          get(/databases/$(database)/documents/users/$(uid)).data.get('registrationSubmittedAt', null) != null
+          || get(/databases/$(database)/documents/users/$(uid)).data.get('offerLetter', null) != null
+        )
         && request.resource.data.uid == request.auth.uid
+        && request.resource.data.keys().hasOnly(['uid', 'qrSlot', 'email', 'name', 'payerName', 'payerBank', 'transactionRef', 'proofUrl', 'status', 'submittedAt', 'createdAt', 'assignedAt'])
+        && request.resource.data.status == 'pending'
+        && request.resource.data.assignedAt is string
+        && (!request.resource.data.keys().hasAny(['proofUrl']) || (request.resource.data.proofUrl is string && request.resource.data.proofUrl.size() <= 1048576))
+        && registrationAccepting()
         && paymentAccepting();
       allow update: if isSignedIn()
         && uid == request.auth.uid
+        && myRole() == 'student'
         && !resource.data.keys().hasAny(['submittedAt'])
-        && paymentAccepting();
+        && registrationAccepting()
+        && paymentAccepting()
+        && (
+          (
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['payerName', 'payerBank', 'transactionRef', 'proofUrl'])
+            && request.resource.data.get('payerName', '') is string
+            && request.resource.data.payerName.size() <= 120
+            && request.resource.data.get('payerBank', '') is string
+            && request.resource.data.payerBank.size() <= 120
+            && request.resource.data.get('transactionRef', '') is string
+            && request.resource.data.get('transactionRef', '').matches('^[0-9]{0,4}$')
+            && request.resource.data.get('proofUrl', '') is string
+            && request.resource.data.proofUrl.size() <= 1048576
+          )
+          || (
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['qrSlot', 'assignedAt'])
+            && request.resource.data.qrSlot is int
+            && request.resource.data.qrSlot > 0
+            && request.resource.data.assignedAt is string
+          )
+          || (
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'payerName', 'payerBank', 'transactionRef', 'proofUrl', 'status', 'submittedAt'
+            ])
+            && request.resource.data.status == 'submitted'
+            && request.resource.data.submittedAt is string
+            && request.resource.data.get('payerName', '') is string
+            && request.resource.data.payerName.size() > 0
+            && request.resource.data.payerName.size() <= 120
+            && request.resource.data.get('payerBank', '') is string
+            && request.resource.data.payerBank.size() > 0
+            && request.resource.data.payerBank.size() <= 120
+            && request.resource.data.get('transactionRef', '') is string
+            && request.resource.data.get('transactionRef', '').matches('^[0-9]{4}$')
+            && request.resource.data.get('proofUrl', '') is string
+            && request.resource.data.proofUrl.size() > 0
+            && request.resource.data.proofUrl.size() <= 1048576
+          )
+        );
       allow delete: if false;
     }
 
     match /payment_verifications/{uid} {
-      allow read: if isSignedIn() && (uid == request.auth.uid || isMentorOrAdmin());
+      allow read: if isSignedIn()
+        && (uid == request.auth.uid && myRole() == 'student' || isMentorOrAdmin());
       allow write: if isSignedIn() && isMentorOrAdmin();
       allow delete: if false;
     }

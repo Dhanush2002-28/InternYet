@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
-import { isDemoMode, onAuthChange, signOutUser } from "../data/auth";
-import { getProfile } from "../data/store";
+import { isDemoMode, onAuthChange, refreshCurrentAuthUser, signOutUser } from "../data/auth";
+import { getProfile, subscribeProfile } from "../data/store";
 
 const AuthContext = createContext(null);
 
@@ -11,7 +11,8 @@ export function AuthProvider({ children }) {
 
   useEffect(() => {
     let cancelled = false;
-    const unsubscribe = onAuthChange(async (nextUser) => {
+    let unsubscribe = null;
+    onAuthChange(async (nextUser) => {
       if (cancelled) return;
       if (!nextUser) {
         setUser(null);
@@ -33,17 +34,31 @@ export function AuthProvider({ children }) {
       setUser(nextUser);
       setProfile(nextProfile);
       setLoading(false);
-    });
+    })
+      .then((cleanup) => {
+        unsubscribe = cleanup;
+        if (cancelled && typeof unsubscribe === "function") unsubscribe();
+      })
+      .catch((err) => {
+        console.error("Could not initialize authentication:", err);
+        if (!cancelled) setLoading(false);
+      });
     return () => {
       cancelled = true;
       if (typeof unsubscribe === "function") unsubscribe();
     };
   }, []);
 
-  const refreshProfile = useCallback(async () => {
-    const current = user;
+  useEffect(() => {
+    if (!user?.uid) return undefined;
+    return subscribeProfile(user.uid, setProfile);
+  }, [user?.uid]);
+
+  const refreshProfile = useCallback(async ({ refreshAuth = false } = {}) => {
+    const current = isDemoMode || !refreshAuth ? user : await refreshCurrentAuthUser();
     if (!current) return;
     const nextProfile = await getProfile(current.uid);
+    setUser(current);
     setProfile(nextProfile);
   }, [user]);
 

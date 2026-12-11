@@ -309,6 +309,97 @@ textarea {
   border: 1px solid var(--amber-line);
 }
 
+.signup-stepper {
+  position: relative;
+  margin: 0 auto 24px;
+  max-width: 700px;
+  padding: 0 8px;
+}
+
+.signup-stepper ol {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.signup-stepper-track {
+  position: absolute;
+  top: 14px;
+  left: 17%;
+  right: 17%;
+  height: 2px;
+  background: var(--line);
+}
+
+.signup-stepper-track span {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: var(--primary);
+  transform-origin: left center;
+  transition: transform 0.2s ease;
+}
+
+.signup-step {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  color: var(--muted);
+  font-size: 12px;
+  text-align: center;
+}
+
+.signup-step-number {
+  z-index: 1;
+  display: grid;
+  width: 30px;
+  height: 30px;
+  place-items: center;
+  border: 2px solid var(--line);
+  border-radius: 50%;
+  background: var(--surface);
+  font-weight: 700;
+}
+
+.signup-step.active,
+.signup-step.complete {
+  color: var(--primary-dark);
+  font-weight: 650;
+}
+
+.signup-step.active .signup-step-number,
+.signup-step.complete .signup-step-number {
+  border-color: var(--primary);
+  background: var(--primary);
+  color: white;
+}
+
+.profile-form-fields {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.contact-footer {
+  color: var(--muted);
+  font-size: 12.5px;
+  text-align: center;
+  padding: 10px 12px;
+}
+
+.contact-footer a,
+.page-footer a {
+  color: var(--primary-dark);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
 .notice-link {
   color: inherit;
   font-weight: 600;
@@ -398,6 +489,11 @@ textarea {
   gap: 16px;
   margin-bottom: 22px;
   flex-wrap: wrap;
+}
+
+.page-actions {
+  display: flex;
+  gap: 8px;
 }
 
 .page-title {
@@ -530,11 +626,99 @@ textarea {
 }
 
 select.input {
-  appearance: none;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M0 0l5 6 5-6z' fill='%235c6675'/%3E%3C/svg%3E");
-  background-repeat: no-repeat;
-  background-position: right 13px center;
-  padding-right: 34px;
+  appearance: auto;
+  cursor: pointer;
+}
+
+select.input:disabled {
+  cursor: not-allowed;
+  opacity: 0.7;
+}
+
+.mobile-number-control,
+.password-input-control {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.mobile-number-prefix {
+  display: flex;
+  align-items: center;
+  align-self: stretch;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-right: 0;
+  border-radius: 11px 0 0 11px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.mobile-number-input {
+  border-radius: 0 11px 11px 0;
+}
+
+.password-input {
+  padding-right: 46px;
+}
+
+.password-visibility-toggle {
+  position: absolute;
+  right: 7px;
+  top: 50%;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  transform: translateY(-50%);
+}
+
+.password-visibility-toggle:hover:not(:disabled) {
+  background: var(--green-soft);
+  color: var(--primary);
+}
+
+.password-visibility-toggle:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
+}
+
+.password-visibility-toggle:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.password-visibility-toggle svg {
+  width: 19px;
+  height: 19px;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.8;
+}
+
+.phone-availability {
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+
+.phone-availability-available {
+  color: var(--green);
+}
+
+.phone-availability-taken,
+.phone-availability-error,
+.phone-availability-invalid {
+  color: var(--red);
 }
 
 /* ---------- tables ---------- */
@@ -635,6 +819,83 @@ select.input {
   font-size: 15px;
   background: var(--gradient);
   color: #fff;
+}
+
+.avatar img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  object-fit: cover;
+}
+
+.profile-photo-field {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-bottom: 12px;
+}
+
+.profile-photo-preview {
+  width: 68px;
+  height: 68px;
+  flex: 0 0 68px;
+  border-radius: 50%;
+  object-fit: cover;
+}
+
+.profile-photo-empty {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--primary-soft);
+  color: var(--primary-dark);
+  font-weight: 750;
+  font-size: 22px;
+}
+
+.profile-photo-field .field {
+  flex: 1;
+  margin-bottom: 0;
+}
+
+.payment-analytics-card {
+  margin: 18px 0;
+}
+
+.payment-analytics-bars {
+  display: grid;
+  gap: 10px;
+  margin-top: 16px;
+}
+
+.payment-analytics-row {
+  display: grid;
+  grid-template-columns: 72px minmax(0, 1fr) 32px;
+  align-items: center;
+  gap: 12px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.payment-analytics-row strong {
+  color: var(--ink);
+  text-align: right;
+}
+
+.payment-analytics-track {
+  height: 10px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--line-soft);
+}
+
+.payment-analytics-track span {
+  display: block;
+  height: 100%;
+  min-width: 2px;
+  border-radius: inherit;
+  background: var(--primary);
 }
 
 /* ---------- class card ---------- */
@@ -865,6 +1126,7 @@ select.input {
 .page-footer {
   display: flex;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 12px;
 }
 
@@ -873,6 +1135,7 @@ select.input {
   margin: 0 auto;
   display: flex;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 12px;
   padding: 15px 0;
 }
@@ -982,6 +1245,14 @@ select.input {
     radial-gradient(700px 320px at 88% -8%, rgba(124, 58, 237, 0.1), transparent 60%),
     radial-gradient(700px 340px at 8% 8%, rgba(79, 70, 229, 0.1), transparent 55%),
     var(--bg);
+}
+
+.auth-stack {
+  width: 100%;
+  max-width: 450px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
 }
 
 .auth-card {
@@ -2027,6 +2298,14 @@ select.input {
 
   .page-head {
     flex-direction: column;
+  }
+
+  .page-actions {
+    width: 100%;
+  }
+
+  .page-actions .btn {
+    flex: 1;
   }
 
   .row-actions {

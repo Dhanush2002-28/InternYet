@@ -1,54 +1,136 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, Navigate, useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
-import { saveProfile } from "../data/store";
-import { sendOfferLetterEmail } from "../services/emailService";
+import {
+  checkPhoneNumber,
+  getRegistrationSettings,
+  saveProfile,
+  subscribeRegistrationSettings
+} from "../data/store";
+import { sendRegistrationEmail } from "../services/emailService";
 import { organization } from "../config/organization";
-import { genNumber, initials } from "../utils/format";
-import { isNonEmpty, isValidEmail } from "../utils/validators";
+import { initials } from "../utils/format";
+import {
+  isValidMobileNumber,
+  normalizeIndianMobileNumber,
+  validateStudentProfile
+} from "../utils/validators";
+import { compressProfileImage } from "../utils/profileImage";
+import StudentProfileFields from "../components/StudentProfileFields";
 import ThemeToggle from "../components/ThemeToggle";
+import SignupStepper from "../components/SignupStepper";
+import RegistrationPausedNotice from "../components/RegistrationPausedNotice";
 
-const DEGREE_OPTIONS = [
-  "B.Tech",
-  "B.E",
-  "B.Sc",
-  "M.Sc",
-  "M.Tech",
-  "MCA",
-  "BCA",
-  "BBA",
-  "MBA",
-  "MBA (Analytics)",
-  "Other"
-];
+function makeProfileForm(profile, user) {
+  return {
+    title: profile?.title || "",
+    name: profile?.name || user?.name || "",
+    phone: normalizeIndianMobileNumber(profile?.phone || user?.phone || ""),
+    email: String(profile?.email || user?.email || "").trim().toLowerCase(),
+    photoURL: profile?.photoURL || user?.photoURL || "",
+    dob: profile?.dob || "",
+    address: profile?.address || "",
+    degree: profile?.degree || "",
+    degreeOther: profile?.degreeOther || "",
+    branch: profile?.branch || "",
+    university: profile?.university || "",
+    graduationYear: profile?.graduationYear ? String(profile.graduationYear) : "",
+    scoreType: profile?.scoreType || "",
+    score: profile?.score || "",
+    previousDegree: profile?.previousDegree || "",
+    previousDegreeOther: profile?.previousDegreeOther || "",
+    previousBranch: profile?.previousBranch || "",
+    previousUniversity: profile?.previousUniversity || "",
+    previousGraduationYear: profile?.previousGraduationYear ? String(profile.previousGraduationYear) : "",
+    previousScoreType: profile?.previousScoreType || "",
+    previousScore: profile?.previousScore || ""
+  };
+}
+
+function profilePayload(form) {
+  return {
+    title: form.title,
+    name: form.name.trim(),
+    phone: normalizeIndianMobileNumber(form.phone),
+    email: form.email.trim().toLowerCase(),
+    photoURL: form.photoURL || null,
+    dob: form.dob,
+    address: form.address.trim(),
+    degree: form.degree,
+    degreeOther: form.degreeOther.trim(),
+    branch: form.branch.trim(),
+    university: form.university.trim(),
+    graduationYear: form.graduationYear ? Number(form.graduationYear) : "",
+    scoreType: form.scoreType,
+    score: form.score ? Number(form.score) : "",
+    previousDegree: form.previousDegree,
+    previousDegreeOther: form.previousDegreeOther.trim(),
+    previousBranch: form.previousBranch.trim(),
+    previousUniversity: form.previousUniversity.trim(),
+    previousGraduationYear: form.previousGraduationYear ? Number(form.previousGraduationYear) : "",
+    previousScoreType: form.previousScoreType,
+    previousScore: form.previousScore ? Number(form.previousScore) : ""
+  };
+}
 
 export default function CompleteProfile() {
-  const { user, profile, loading, signOut } = useAuth();
+  const { user, profile, loading, signOut, refreshProfile } = useAuth();
   const navigate = useNavigate();
-  const [form, setForm] = useState({
-    name: "",
-    phone: "",
-    email: "",
-    dob: "",
-    address: "",
-    degree: "",
-    branch: "",
-    university: "",
-    graduationYear: "",
-    skills: ""
-  });
+  const [form, setForm] = useState(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
-  const [initialized, setInitialized] = useState(false);
+  const [draftState, setDraftState] = useState("saved");
+  const [draftError, setDraftError] = useState("");
+  const [registrationSettings, setRegistrationSettings] = useState(null);
+  const saveTimer = useRef(null);
+  const saveQueue = useRef(Promise.resolve());
+  const phoneCheckSequence = useRef(0);
+  const [phoneStatus, setPhoneStatus] = useState("");
+  const [phoneMessage, setPhoneMessage] = useState("");
+
+  useEffect(() => {
+    if (profile && !form) setForm(makeProfileForm(profile, user));
+  }, [profile, user, form]);
+
+  useEffect(() => subscribeRegistrationSettings(setRegistrationSettings), []);
+
+  useEffect(() => {
+    if (!form || !user?.uid || profile?.registrationSubmittedAt || profile?.offerLetter || busy) return undefined;
+    let active = true;
+    setDraftState("saving");
+    setDraftError("");
+    saveTimer.current = window.setTimeout(() => {
+      const draft = profilePayload(form);
+      saveQueue.current = saveQueue.current
+        .catch(() => undefined)
+        .then(() => saveProfile(user.uid, draft));
+      saveQueue.current.then(
+        () => {
+          if (active) setDraftState("saved");
+        },
+        (saveError) => {
+          console.error("Profile draft could not be saved:", saveError);
+          if (active) {
+            setDraftState("error");
+            setDraftError("Your latest profile changes could not be saved. Check your connection and try again.");
+          }
+        }
+      );
+    }, 600);
+    return () => {
+      active = false;
+      window.clearTimeout(saveTimer.current);
+    };
+  }, [form, user?.uid, profile?.registrationSubmittedAt, profile?.offerLetter, busy]);
 
   if (loading) {
     return (
       <div className="wizard">
         <div className="wizard-header">
           <div className="brand">
-            <span className="brand-mark">IP</span>
-            <span className="brand-name">Internship Portal</span>
+            <span className="brand-mark">VC</span>
+            <span className="brand-name">VLSI Course Portal</span>
           </div>
         </div>
         <div className="wizard-body">
@@ -60,26 +142,54 @@ export default function CompleteProfile() {
       </div>
     );
   }
-  if (!user) return <Navigate to="/login" replace />;
-  if (!initialized && profile) {
-    setForm({
-      name: profile.name || "",
-      phone: profile.phone || "",
-      email: profile.email || user.email || "",
-      dob: profile.dob || "",
-      address: profile.address || "",
-      degree: profile.degree || "",
-      branch: profile.branch || "",
-      university: profile.university || "",
-      graduationYear: profile.graduationYear || "",
-      skills: profile.skills || ""
-    });
-    setInitialized(true);
-  }
-  if (profile && profile.offerLetter) return <Navigate to="/student" replace />;
+  if (!user || !profile) return <Navigate to="/login" replace />;
+  if (profile.registrationSubmittedAt || profile.offerLetter) return <Navigate to="/student" replace />;
+  if (!form) return null;
 
   function update(field, value) {
-    setForm((prev) => ({ ...prev, [field]: value }));
+    if (field === "phone") {
+      phoneCheckSequence.current += 1;
+      setPhoneStatus("");
+      setPhoneMessage("");
+    }
+    setForm((previous) => ({ ...previous, [field]: value }));
+  }
+
+  async function checkPhoneAvailability() {
+    const phone = normalizeIndianMobileNumber(form.phone);
+    if (!isValidMobileNumber(phone)) {
+      phoneCheckSequence.current += 1;
+      setPhoneStatus("invalid");
+      setPhoneMessage("Enter a valid 10-digit Indian mobile number.");
+      return;
+    }
+
+    const sequence = ++phoneCheckSequence.current;
+    setPhoneStatus("checking");
+    setPhoneMessage("");
+    try {
+      await checkPhoneNumber(phone);
+      if (sequence === phoneCheckSequence.current) {
+        setPhoneStatus("available");
+        setPhoneMessage("This number is available.");
+      }
+    } catch (phoneError) {
+      if (sequence !== phoneCheckSequence.current) return;
+      setPhoneStatus(phoneError.code === "phone/already-in-use" ? "taken" : "error");
+      setPhoneMessage(phoneError.message || "Could not check this number.");
+    }
+  }
+
+  async function handlePhotoChange(event) {
+    const file = event.target.files && event.target.files[0];
+    event.target.value = "";
+    if (!file) return;
+    setError("");
+    try {
+      update("photoURL", await compressProfileImage(file));
+    } catch (imageError) {
+      setError(imageError.message);
+    }
   }
 
   async function handleSignOut() {
@@ -91,80 +201,75 @@ export default function CompleteProfile() {
     event.preventDefault();
     setError("");
     setNotice("");
-    if (!isNonEmpty(form.name) || form.name.trim().length < 3) {
-      setError("Please enter your full name.");
+    const validationError = validateStudentProfile(form);
+    if (validationError) {
+      setError(validationError);
       return;
     }
-    if (!isNonEmpty(form.phone) || form.phone.trim().length < 8) {
-      setError("Please enter a valid phone number.");
-      return;
-    }
-    if (!isValidEmail(form.email)) {
-      setError("Please enter a valid email address.");
-      return;
-    }
-    if (!isNonEmpty(form.university)) {
-      setError("Please enter your university or college.");
-      return;
-    }
-    if (!isNonEmpty(form.degree)) {
-      setError("Please select your degree.");
-      return;
-    }
-    if (!isNonEmpty(form.graduationYear)) {
-      setError("Please select your graduation year.");
-      return;
-    }
+
     setBusy(true);
+    window.clearTimeout(saveTimer.current);
     try {
+      const currentSettings = await getRegistrationSettings();
+      setRegistrationSettings(currentSettings);
+      if (currentSettings.accepting === false) {
+        setBusy(false);
+        return;
+      }
+      await saveQueue.current.catch(() => undefined);
+      await checkPhoneNumber(normalizeIndianMobileNumber(form.phone), { reserve: true });
       const now = new Date().toISOString();
-      const offerNumber = genNumber("OFFER");
+      const studentName = `${form.title} ${form.name.trim()}`.trim();
       await saveProfile(user.uid, {
-        name: form.name.trim(),
-        email: form.email.trim(),
-        phone: form.phone.trim(),
-        dob: form.dob,
-        address: form.address.trim(),
-        degree: form.degree,
-        branch: form.branch.trim(),
-        university: form.university.trim(),
-        graduationYear: form.graduationYear,
-        skills: form.skills.trim(),
-        offerLetter: { number: offerNumber, issuedAt: now },
+        ...profilePayload(form),
+        registrationSubmittedAt: now,
         internship: { status: "in-progress" }
       });
-      sendOfferLetterEmail({
-        name: form.name.trim(),
-        email: form.email.trim(),
-        offerLetter: { number: offerNumber, issuedAt: now }
-      })
-        .then((result) => {
-          if (!result?.skipped) {
-            setNotice("Your profile is complete, your offer letter has been generated and a copy is on its way to your email.");
+      try {
+        await sendRegistrationEmail({
+          name: studentName,
+          email: form.email.trim().toLowerCase()
+        });
+        setNotice("Registration is complete and a confirmation email was sent.");
+      } catch (emailError) {
+        console.error("Course enrollment email failed", emailError);
+        setNotice("Registration is complete, but the confirmation email could not be sent. Use the contact link in the footer.");
+      }
+      await refreshProfile();
+      window.setTimeout(() => navigate("/student/payment"), 1200);
+    } catch (saveError) {
+      let errorMessage = "Could not save your profile. Please try again or use the contact link in the footer.";
+      if (saveError?.code === "phone/already-in-use") {
+        setPhoneStatus("taken");
+        setPhoneMessage(saveError.message);
+        errorMessage = saveError.message;
+      } else if (saveError?.code?.startsWith("phone/") || saveError?.code === "registration/closed") {
+        errorMessage = saveError.message;
+      }
+      if (saveError?.code === "permission-denied") {
+        try {
+          const currentSettings = await getRegistrationSettings();
+          if (currentSettings.accepting === false) {
+            setRegistrationSettings(currentSettings);
+            setBusy(false);
+            return;
           }
-        })
-        .catch((err) => console.error("Offer letter email failed", err));
-      setNotice("Your profile is complete and your offer letter has been generated.");
-      window.setTimeout(() => navigate("/student"), 900);
-    } catch (err) {
-      setError("Could not save your profile. Please try again.");
-      console.error(err);
+        } catch (settingsError) {
+          console.error("Could not confirm registration availability:", settingsError);
+        }
+      }
+      setError(errorMessage);
+      console.error(saveError);
       setBusy(false);
     }
-  }
-
-  const yearOptions = [];
-  const currentYear = new Date().getFullYear();
-  for (let year = currentYear - 2; year <= currentYear + 3; year += 1) {
-    yearOptions.push(String(year));
   }
 
   return (
     <div className="wizard">
       <header className="wizard-header">
         <div className="brand">
-          <span className="brand-mark">IP</span>
-          <span className="brand-name">Internship Portal</span>
+          <span className="brand-mark">VC</span>
+          <span className="brand-name">VLSI Course Portal</span>
         </div>
         <div className="wizard-header-right">
           <span className="avatar">{initials(user.name || form.name)}</span>
@@ -177,144 +282,50 @@ export default function CompleteProfile() {
       <div className="wizard-body">
         <div className="wizard-grid">
           <div className="card wizard-main">
-            <p className="eyebrow">Step 2 of 2</p>
+            <p className="eyebrow">Registration details</p>
             <h1 className="auth-title">Complete your profile</h1>
             <p className="auth-sub">
-              These details are used on your offer letter and your internship record. You can
-              update them later from your dashboard.
+              Step 2 of 3: enter and review your details. Your draft is saved automatically.
             </p>
+            <SignupStepper currentStep={2} />
+            {registrationSettings === null && (
+              <p className="hint" role="status">Checking registration availability…</p>
+            )}
+            {registrationSettings?.accepting === false && (
+              <RegistrationPausedNotice message="Your profile draft remains saved, but you cannot submit it until registration reopens." />
+            )}
+            <div className="notice notice-amber">
+              Enrollment details can only be submitted once and cannot be edited later. Use the
+              contact link in the footer to request a correction.
+            </div>
 
             {error && <div className="notice notice-error">{error}</div>}
             {notice && <div className="notice notice-success">{notice}</div>}
+            {draftError && <div className="notice notice-error">{draftError}</div>}
+            {!draftError && (
+              <p className="hint" role="status">
+                {draftState === "saving" ? "Saving profile draft…" : "Profile draft saved."}
+              </p>
+            )}
 
             <form onSubmit={handleSubmit} noValidate>
-              <h3 className="form-section">Personal</h3>
-              <div className="form-grid">
-                <div className="field">
-                  <label htmlFor="cp-name">Full name</label>
-                  <input
-                    id="cp-name"
-                    className="input"
-                    type="text"
-                    value={form.name}
-                    onChange={(e) => update("name", e.target.value)}
-                    required
-                  />
-                </div>
-                <div className="field">
-                  <label htmlFor="cp-phone">Phone</label>
-                  <input
-                    id="cp-phone"
-                    className="input"
-                    type="tel"
-                    value={form.phone}
-                    onChange={(e) => update("phone", e.target.value)}
-                    required
-                  />
-                </div>
-                <div className="field">
-                  <label htmlFor="cp-email">Email</label>
-                  <input
-                    id="cp-email"
-                    className="input"
-                    type="email"
-                    value={form.email}
-                    onChange={(e) => update("email", e.target.value)}
-                    required
-                  />
-                </div>
-                <div className="field">
-                  <label htmlFor="cp-dob">Date of birth</label>
-                  <input
-                    id="cp-dob"
-                    className="input"
-                    type="date"
-                    value={form.dob}
-                    onChange={(e) => update("dob", e.target.value)}
-                  />
-                </div>
-              </div>
-              <div className="field">
-                <label htmlFor="cp-address">Address</label>
-                <input
-                  id="cp-address"
-                  className="input"
-                  type="text"
-                  value={form.address}
-                  onChange={(e) => update("address", e.target.value)}
+              <fieldset disabled={busy} className="profile-form-fields">
+                <StudentProfileFields
+                  form={form}
+                  onChange={update}
+                  onPhotoChange={handlePhotoChange}
+                  onPhoneBlur={checkPhoneAvailability}
+                  phoneStatus={phoneStatus}
+                  phoneMessage={phoneMessage}
+                  idPrefix="complete-profile"
                 />
-              </div>
-
-              <h3 className="form-section">Academic</h3>
-              <div className="form-grid">
-                <div className="field">
-                  <label htmlFor="cp-degree">Degree</label>
-                  <select
-                    id="cp-degree"
-                    className="input"
-                    value={form.degree}
-                    onChange={(e) => update("degree", e.target.value)}
-                    required
-                  >
-                    <option value="">Select degree…</option>
-                    {DEGREE_OPTIONS.map((option) => (
-                      <option key={option} value={option}>{option}</option>
-                    ))}
-                  </select>
-                </div>
-                <div className="field">
-                  <label htmlFor="cp-branch">Branch / Specialization</label>
-                  <input
-                    id="cp-branch"
-                    className="input"
-                    type="text"
-                    value={form.branch}
-                    onChange={(e) => update("branch", e.target.value)}
-                  />
-                </div>
-                <div className="field">
-                  <label htmlFor="cp-university">University / College</label>
-                  <input
-                    id="cp-university"
-                    className="input"
-                    type="text"
-                    value={form.university}
-                    onChange={(e) => update("university", e.target.value)}
-                    required
-                  />
-                </div>
-                <div className="field">
-                  <label htmlFor="cp-year">Graduation year</label>
-                  <select
-                    id="cp-year"
-                    className="input"
-                    value={form.graduationYear}
-                    onChange={(e) => update("graduationYear", e.target.value)}
-                    required
-                  >
-                    <option value="">Select year…</option>
-                    {yearOptions.map((option) => (
-                      <option key={option} value={option}>{option}</option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-              <div className="field">
-                <label htmlFor="cp-skills">Skills (comma separated)</label>
-                <input
-                  id="cp-skills"
-                  className="input"
-                  type="text"
-                  placeholder="e.g. JavaScript, Python, Excel"
-                  value={form.skills}
-                  onChange={(e) => update("skills", e.target.value)}
-                />
-              </div>
-
-              <button className="btn btn-primary btn-block" type="submit" disabled={busy}>
-                {busy
-                  ? "Generating your offer letter…"
-                  : "Complete registration & generate offer letter"}
+              </fieldset>
+              <button
+                className="btn btn-primary btn-block"
+                type="submit"
+                disabled={busy || registrationSettings === null || registrationSettings.accepting === false}
+              >
+                {busy ? "Saving registration…" : "Submit registration"}
               </button>
             </form>
           </div>
@@ -322,40 +333,21 @@ export default function CompleteProfile() {
           <aside className="card wizard-side">
             <h3 className="card-title">Your program</h3>
             <dl className="detail-list">
-              <div>
-                <dt>Program</dt>
-                <dd>{organization.program}</dd>
-              </div>
-              <div>
-                <dt>Organization</dt>
-                <dd>{organization.name}</dd>
-              </div>
-              <div>
-                <dt>Duration</dt>
-                <dd>{organization.duration}</dd>
-              </div>
-              <div>
-                <dt>Mode</dt>
-                <dd>Online · Google Meet</dd>
-              </div>
-              <div>
-                <dt>Stipend</dt>
-                <dd>{organization.stipend}</dd>
-              </div>
-              <div>
-                <dt>Contact</dt>
-                <dd>{organization.email}</dd>
-              </div>
+              <div><dt>Program</dt><dd>{organization.program}</dd></div>
+              <div><dt>Organization</dt><dd>{organization.name}</dd></div>
+              <div><dt>Duration</dt><dd>{organization.duration}</dd></div>
+              <div><dt>Course fee</dt><dd>₹{Number(organization.fee || 0).toLocaleString("en-IN")}</dd></div>
             </dl>
             <p className="hint">
-              By completing this form you agree to the internship terms and the program code of
-              conduct.
+              Your course registration is recorded after submission. Use the contact link in the
+              footer if you need help completing registration.
             </p>
           </aside>
         </div>
       </div>
       <footer className="wizard-footer">
         <Link to="/" className="link-plain">Back to home</Link>
+        <a className="link-plain" href={`mailto:${organization.email}`}>Contact admin: {organization.email}</a>
       </footer>
     </div>
   );

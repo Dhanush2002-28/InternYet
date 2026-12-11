@@ -29,7 +29,7 @@ export default function ClassCard({ classItem, showMentor = true }) {
           target="_blank"
           rel="noopener noreferrer"
         >
-          {upcoming ? "Join on Google Meet" : "Open Google Meet"}
+          {upcoming ? "Join course session" : "Open course session"}
         </a>
       )}
     </div>

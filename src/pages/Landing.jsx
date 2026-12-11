@@ -31,7 +31,7 @@ const FEATURES = [
       </Icon>
     ),
     title: "Your Profile, One Place",
-    desc: "Your details, academic information, documents and internship status — always in sync, always accessible."
+    desc: "Your details, academic information, course progress and documents — always in sync, always accessible."
   },
   {
     icon: (
@@ -42,8 +42,8 @@ const FEATURES = [
         <path d="M9 17h6" />
       </Icon>
     ),
-    title: "Offer Letter on Day One",
-    desc: "Generated automatically the moment you register. No waiting, no chasing — it is in your portal instantly."
+    title: "Registration Confirmation",
+    desc: "Submit your course details once and keep your registration status available in the portal."
   },
   {
     icon: (
@@ -52,8 +52,8 @@ const FEATURES = [
         <rect x="1" y="5" width="15" height="14" rx="2" />
       </Icon>
     ),
-    title: "Live Classes on Google Meet",
-    desc: "Join interactive live sessions with one click. Every class is listed on your dashboard with its Meet link."
+    title: "Course Documents",
+    desc: "Keep NDA information and your course certificate together in your portal."
   },
   {
     icon: (
@@ -63,7 +63,7 @@ const FEATURES = [
       </Icon>
     ),
     title: "Certificate on Completion",
-    desc: "Finish the program and your certificate — with a unique ID — is issued automatically, ready to download."
+    desc: "Complete the course and receive a certificate — with a unique ID — ready to download and verify."
   },
   {
     icon: (
@@ -75,7 +75,7 @@ const FEATURES = [
       </Icon>
     ),
     title: "Track Your Progress",
-    desc: "Status, next class, documents — see exactly where you stand in the program at a glance."
+    desc: "See assignment submissions, project grades, payment progress and course documents."
   },
   {
     icon: (
@@ -90,19 +90,20 @@ const FEATURES = [
 ];
 
 const SKILLS = [
-  "Hands-on project work in React and JavaScript",
-  "Data structures and problem solving",
-  "Git, GitHub and team workflows",
-  "Building and consuming REST APIs",
-  "Mock interviews with mentor feedback"
+  "Digital logic design and semiconductor fundamentals",
+  "Verilog HDL and RTL design",
+  "Simulation, verification and debugging workflows",
+  "ASIC and FPGA design fundamentals",
+  "A guided VLSI design project"
 ];
 
 const RECEIVES = [
-  "Offer letter generated on registration",
-  "Regular live classes on Google Meet",
-  "Mentor guidance on your progress",
-  "Completion certificate with a unique ID",
-  "Portfolio-ready projects to showcase"
+  "One-time course registration confirmation",
+  "NDA and course documents",
+  "Guidance on your course progress",
+  "Assignments and individual project submissions with mentor feedback",
+  "Course completion certificate with a unique ID",
+  "Practical VLSI design project experience"
 ];
 
 const ELIGIBILITY = [
@@ -114,8 +115,8 @@ const ELIGIBILITY = [
         <path d="M22 10v6" />
       </Icon>
     ),
-    title: "Final-year or recent graduate",
-    desc: "Students of the 2025–2027 batches across engineering, science and management streams."
+    title: "Engineering students and graduates",
+    desc: "Designed for learners interested in VLSI, electronics and semiconductor design."
   },
   {
     icon: (
@@ -125,8 +126,8 @@ const ELIGIBILITY = [
         <path d="M12 17v4" />
       </Icon>
     ),
-    title: "A laptop and stable internet",
-    desc: "All classes are live on Google Meet, so a reliable setup keeps you in the room."
+    title: "A device and stable internet",
+    desc: "Use the portal to complete registration, manage documents and follow course information."
   },
   {
     icon: (
@@ -145,8 +146,8 @@ const ELIGIBILITY = [
         <path d="m8 6-6 6 6 6" />
       </Icon>
     ),
-    title: "Basic coding familiarity",
-    desc: "You do not need to be an expert — curiosity and willingness to learn matter more."
+    title: "Interest in electronics",
+    desc: "Basic digital electronics is helpful; curiosity and willingness to learn are most important."
   }
 ];
 
@@ -173,7 +174,7 @@ export default function Landing() {
       <header className="landing-header">
         <div className="landing-header-inner">
           <Link to="/" className="brand">
-            <span className="brand-mark">IP</span>
+            <span className="brand-mark">VC</span>
             <span className="brand-name">{organization.shortName}</span>
           </Link>
           <nav className="landing-nav">
@@ -201,18 +202,18 @@ export default function Landing() {
           <div className="hero-copy">
             <span className="hero-badge">{organization.program}</span>
             <h1 className="hero-title">
-              Your entire internship, <span className="hero-title-accent">in one portal.</span>
+              Learn VLSI design, <span className="hero-title-accent">all in one portal.</span>
             </h1>
             <p className="hero-sub">
-              Register once — your offer letter is generated instantly, you join live classes on
-              Google Meet, and your completion certificate is ready the day you finish.
+              Register for the VLSI course, manage your documents and receive a verifiable
+              certificate when you finish.
             </p>
             <div className="hero-actions">
               <Link className="btn btn-primary" to="/register">Register now</Link>
               <Link className="btn btn-ghost" to="/login">Sign in</Link>
             </div>
             <p className="hero-note">
-              Offer letter in minutes · Live Google Meet classes · Certificate on completion
+              Course registration · Digital documents · Certificate on completion
             </p>
             <div className="hero-stats">
               <div className="hero-stat">
@@ -221,7 +222,7 @@ export default function Landing() {
               </div>
               <div className="hero-stat">
                 <span className="hero-stat-num">100%</span>
-                <span className="hero-stat-label">Online · Google Meet</span>
+                <span className="hero-stat-label">Online course portal</span>
               </div>
               <div className="hero-stat">
                 <span className="hero-stat-num">0</span>
@@ -229,7 +230,7 @@ export default function Landing() {
               </div>
               <div className="hero-stat">
                 <span className="hero-stat-num">1</span>
-                <span className="hero-stat-label">Portal for your internship</span>
+                <span className="hero-stat-label">Portal for your course</span>
               </div>
             </div>
           </div>
@@ -240,7 +241,7 @@ export default function Landing() {
                 <span className="preview-dot" />
                 <span className="preview-dot" />
                 <span className="preview-dot" />
-                <span className="preview-url">internship-portal.app</span>
+                <span className="preview-url">vlsi-course-portal.app</span>
               </div>
               <div className="preview-body">
                 <div className="preview-greeting">
@@ -249,22 +250,22 @@ export default function Landing() {
                 </div>
                 <div className="preview-row">
                   <div>
-                    <span className="preview-row-title">Data Structures Bootcamp</span>
-                    <span className="preview-row-meta">Mon, 9 Nov · 2:00 pm · Live class</span>
+                    <span className="preview-row-title">Course registration</span>
+                    <span className="preview-row-meta">Profile submitted · documents ready</span>
                   </div>
-                  <span className="preview-btn">Join Meet</span>
+                  <span className="preview-btn">Open</span>
                 </div>
                 <div className="preview-row">
                   <div>
-                    <span className="preview-row-title">Offer letter</span>
-                    <span className="preview-row-meta">OFFER-2026-1042 · issued 25 Oct</span>
+                    <span className="preview-row-title">Enrollment record</span>
+                    <span className="preview-row-meta">VLSI Design Course · enrolled</span>
                   </div>
                   <span className="preview-chip">PDF</span>
                 </div>
                 <div className="preview-row">
                   <div>
-                    <span className="preview-row-title">Internship certificate</span>
-                    <span className="preview-row-meta">Issued automatically on completion</span>
+                    <span className="preview-row-title">Course certificate</span>
+                    <span className="preview-row-meta">Issued after course completion</span>
                   </div>
                   <span className="preview-chip muted">Awaiting</span>
                 </div>
@@ -276,7 +277,7 @@ export default function Landing() {
             </div>
             <div className="preview-float preview-float-2">
               <span className="preview-float-ic">▶</span>
-              Class live on Google Meet
+              Registration complete
             </div>
           </div>
         </div>
@@ -284,10 +285,9 @@ export default function Landing() {
 
       <section className="section" id="features">
         <div className="section-head">
-          <h2 className="section-title">Everything built around your internship</h2>
+          <h2 className="section-title">Everything built around your VLSI course</h2>
           <p className="section-sub">
-            One portal handles the paperwork, the classes and the certificate — so you can focus on
-            actually learning.
+            One portal handles course registration, required documents and your completion certificate.
           </p>
         </div>
         <div className="features-grid">
@@ -303,16 +303,16 @@ export default function Landing() {
 
       <section className="section" id="included" style={{ paddingTop: 0 }}>
         <div className="section-head">
-          <h2 className="section-title">What you will get from this internship</h2>
+          <h2 className="section-title">What you will learn in this course</h2>
           <p className="section-sub">
-            A structured program with real outcomes — skills you can demonstrate and documents that
-            back them up.
+            A structured course with practical outcomes — skills you can demonstrate and a certificate
+            to document your learning.
           </p>
         </div>
         <div className="roles-grid">
           <div className="role-card">
             <h3>Skills you will build</h3>
-            <p>Practical, resume-ready abilities from live project work.</p>
+            <p>Practical skills developed through VLSI design exercises and project work.</p>
             <ul className="checklist">
               {SKILLS.map((point) => (
                 <li key={point}>{point}</li>
@@ -321,7 +321,7 @@ export default function Landing() {
           </div>
           <div className="role-card">
             <h3>What you will receive</h3>
-            <p>Official documents and continuous support throughout the program.</p>
+            <p>Your course record, certificate and support throughout the program.</p>
             <ul className="checklist">
               {RECEIVES.map((point) => (
                 <li key={point}>{point}</li>
@@ -344,12 +344,12 @@ export default function Landing() {
               <span className="glance-label">Duration</span>
             </div>
             <div className="glance-item">
-              <span className="glance-num">Online · Google Meet</span>
+              <span className="glance-num">Online portal</span>
               <span className="glance-label">Mode</span>
             </div>
             <div className="glance-item">
-              <span className="glance-num">{organization.stipend}</span>
-              <span className="glance-label">Stipend</span>
+              <span className="glance-num">₹{Number(organization.fee || 0).toLocaleString("en-IN")}</span>
+              <span className="glance-label">Course fee</span>
             </div>
           </div>
         </div>
@@ -357,9 +357,9 @@ export default function Landing() {
 
       <section className="section" id="eligibility" style={{ paddingTop: 0 }}>
         <div className="section-head">
-          <h2 className="section-title">Who should apply</h2>
+          <h2 className="section-title">Who should enroll</h2>
           <p className="section-sub">
-            If this sounds like you, the program is built for you.
+            If you are interested in semiconductor and VLSI design, this course is for you.
           </p>
         </div>
         <div className="roles-grid">
@@ -377,7 +377,7 @@ export default function Landing() {
         <div className="cta-card">
           <div className="cta-copy">
             <span className="eyebrow">Ready when you are</span>
-            <h2>Ready to begin your internship?</h2>
+            <h2>Ready to start learning VLSI?</h2>
             <p>Join {organization.program} and track everything in one place.</p>
           </div>
           <div className="cta-actions">
@@ -391,12 +391,11 @@ export default function Landing() {
         <div className="footer-grid">
           <div className="footer-brand">
             <div className="brand">
-              <span className="brand-mark">IP</span>
+              <span className="brand-mark">VC</span>
               <span className="brand-name">{organization.shortName}</span>
             </div>
             <p>
-              End-to-end internship portal: registration, automated offer letters, live Google Meet
-              classes and completion certificates — all in one place for students.
+              A portal for VLSI course registration, documentation and completion certificates.
             </p>
           </div>
           <div className="footer-col">
@@ -415,7 +414,7 @@ export default function Landing() {
               <li><Link to="/login">Sign in</Link></li>
               <li><Link to="/verify">Verify a certificate</Link></li>
               <li>
-                <a href={`mailto:${organization.email}`}>{organization.email}</a>
+                <a href={`mailto:${organization.email}`}>Contact admin: {organization.email}</a>
               </li>
             </ul>
           </div>
