@@ -267,7 +267,7 @@ export default function AdminPayment() {
           <p className="page-sub">
             {qrList.length} QR code{qrList.length === 1 ? "" : "s"} ({activeCount} active) ·{" "}
             {submissions.length} student{submissions.length === 1 ? "" : "s"} on payment tracking ·{" "}
-            {submittedCount} awaiting verification · {verifiedCount} verified
+            {awaitingCount} awaiting verification · {verifiedCount} verified
           </p>
         </div>
       </div>

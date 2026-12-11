@@ -3560,6 +3560,7 @@ select.input:disabled {
   justify-content: space-between;
   gap: 16px;
   flex-wrap: wrap;
+  margin-bottom: 16px;
 }
 
 .pay-status-card .card-title {
