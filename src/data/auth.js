@@ -271,7 +271,6 @@ export async function signInWithEmail(email, password) {
     return publicUser(credential.user);
   } catch (error) {
     console.warn("[security] Failed login attempt", {
-      email: String(email).trim().toLowerCase(),
       code: error?.code || "unknown"
     });
     throw error;
